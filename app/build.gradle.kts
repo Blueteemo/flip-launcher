@@ -17,6 +17,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Safe side-by-side F21 test: never replace the upstream launcher.
+            applicationIdSuffix = ".zhcn.test"
+            versionNameSuffix = "-zhcn-test"
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

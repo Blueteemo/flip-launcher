@@ -61,9 +61,9 @@ Requires Notification Access, granted from **Settings → Notifications**.
 ### Settings
 
 Everything lives in one **Settings** hub, so there's a single, followable place
-for customization. Open it by long-pressing the center soft key on Home; it's
-also listed in the app drawer like a normal app. Settings are grouped into
-categories you drill into:
+for customization. Open it by long-pressing the center soft key on Home. It is
+not a separate app-drawer entry. Settings are grouped into categories you drill
+into:
 
 - **Appearance**
   - **Set Wallpaper** — pick from bundled wallpapers or the system chooser
@@ -96,7 +96,8 @@ categories you drill into:
   - **App Drawer View** — Grid or List
   - **Hide / Show Apps** — see below
 - **System**
-  - **Set as Default Launcher**
+  - **Language** — follow system, English, or Simplified Chinese (only this launcher)
+  - **Choose Default Launcher**
   - **System Settings**
 
 Rows are designed to read clearly on a small screen: section headers group

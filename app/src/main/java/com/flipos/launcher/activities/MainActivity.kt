@@ -21,6 +21,7 @@ import androidx.activity.result.contract.ActivityResultContracts.StartActivityFo
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.os.ConfigurationCompat
 import androidx.core.view.doOnLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -65,11 +66,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var notifOtherGroup: View
     private lateinit var notifOtherCount: TextView
 
-    private val ampmFmt = SimpleDateFormat("a", Locale.getDefault())
-    private val time12 = SimpleDateFormat("h:mm", Locale.getDefault())
-    private val time24 = SimpleDateFormat("HH:mm", Locale.getDefault())
-    private val weekdayFmt = SimpleDateFormat("EEEE", Locale.getDefault())
-    private val dateFmt = SimpleDateFormat("MMM d", Locale.getDefault())
+    private val uiLocale: Locale by lazy {
+        ConfigurationCompat.getLocales(resources.configuration)[0] ?: Locale.getDefault()
+    }
+    private val ampmFmt by lazy { SimpleDateFormat("a", uiLocale) }
+    private val time12 by lazy { SimpleDateFormat("h:mm", uiLocale) }
+    private val time24 by lazy { SimpleDateFormat("HH:mm", uiLocale) }
+    private val weekdayFmt by lazy { SimpleDateFormat("EEEE", uiLocale) }
+    private val dateFmt by lazy { SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(uiLocale, "MMMd"), uiLocale) }
 
     /** Rail index awaiting an app from the picker (-1 = none). */
     private var pendingIndex = -1
@@ -476,7 +480,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun maybePromptDefaultLauncher() {
         // Gently hint, but never yank the user away — they opt in deliberately via
-        // Options → "Set as Default Launcher".
+        // Options → "Choose Default Launcher".
         if (defaultPromptShown || isDefaultLauncher()) return
         defaultPromptShown = true
         Toast.makeText(this, R.string.choose_home_app, Toast.LENGTH_LONG).show()

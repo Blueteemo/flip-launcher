@@ -1,0 +1,47 @@
+name: Simplified Chinese launcher test
+
+on:
+  push:
+    branches: [feature/zh-cn-hide-settings]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/feature/zh-cn-hide-settings'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify source safety and localization
+        run: python3 scripts/verify_zhcn_test.py
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install required Android SDK components
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" "build-tools;36.0.0"
+      - name: Compile and run unit tests
+        run: ./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon --stacktrace
+      - name: Verify final APK safety and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          python3 scripts/verify_zhcn_test.py --apk "$APK" --aapt2 "$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
+          mkdir -p dist
+          cp "$APK" dist/FlipLauncher-v1.1.1-zhCN-test.apk
+          (cd dist && sha256sum FlipLauncher-v1.1.1-zhCN-test.apk > SHA256SUMS.txt)
+      - name: Upload isolated test APK and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlipLauncher-zhCN-test
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error

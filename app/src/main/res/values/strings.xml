@@ -20,7 +20,7 @@
     <string name="opt_customize_shortcuts">Customize Home Shortcuts</string>
     <string name="opt_hide_apps">Hide / Show Apps</string>
     <string name="opt_set_wallpaper">Set Wallpaper</string>
-    <string name="opt_default_launcher">Set as Default Launcher</string>
+    <string name="opt_default_launcher">Choose Default Launcher</string>
     <string name="opt_system_settings">System Settings</string>
     <string name="opt_back_longpress">Back Button (Long-Press)</string>
 
@@ -187,4 +187,9 @@
     <string name="cd_notif_calls">Missed calls</string>
     <string name="cd_notif_messages">Messages</string>
     <string name="cd_notif_other">Other notifications</string>
+    <!-- Interface language -->
+    <string name="settings_language">Language</string>
+    <string name="language_system">Follow system</string>
+    <string name="language_english">English</string>
+    <string name="language_simplified_chinese">简体中文</string>
 </resources>

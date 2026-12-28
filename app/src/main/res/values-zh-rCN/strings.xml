@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Flip Launcher</string>
+
+    <!-- Soft key labels -->
+    <string name="softkey_notifications">通知</string>
+    <string name="softkey_contacts">联系人</string>
+    <string name="softkey_options">选项</string>
+    <string name="softkey_open">打开</string>
+    <string name="softkey_back">返回</string>
+    <string name="softkey_select">选择</string>
+    <string name="softkey_toggle">切换</string>
+    <string name="softkey_clear">清除</string>
+    <string name="softkey_activities">活动</string>
+    <string name="softkey_dismiss">清除</string>
+    <string name="softkey_dismiss_all">全部清除</string>
+
+    <!-- Options menu -->
+    <string name="opt_all_apps">所有应用</string>
+    <string name="opt_customize_shortcuts">自定义主屏幕快捷方式</string>
+    <string name="opt_hide_apps">隐藏或显示应用</string>
+    <string name="opt_set_wallpaper">设置壁纸</string>
+    <string name="opt_default_launcher">切换默认桌面</string>
+    <string name="opt_system_settings">系统设置</string>
+    <string name="opt_back_longpress">长按返回键</string>
+
+    <!-- App drawer context options -->
+    <string name="ctx_open">打开</string>
+    <string name="ctx_add_home">添加到主屏幕快捷方式</string>
+    <string name="ctx_hide">隐藏应用</string>
+    <string name="ctx_change_icon">更换图标</string>
+    <string name="ctx_reset_icon">恢复默认图标</string>
+    <string name="ctx_disable_wrap">不使用图标外框</string>
+    <string name="ctx_enable_wrap">使用图标外框</string>
+    <string name="ctx_uninstall">卸载</string>
+
+    <!-- Screen titles -->
+    <string name="title_all_apps">所有应用</string>
+    <string name="title_options">选项</string>
+    <string name="title_hide_apps">隐藏或显示应用</string>
+    <string name="title_shortcuts">主屏幕快捷方式</string>
+    <string name="title_pick_app">选择应用</string>
+    <string name="title_pick_activity">选择活动</string>
+    <string name="title_notices">%1$d 条通知</string>
+
+    <!-- Notices screen -->
+    <string name="notices_access_required">请在设置中开启通知使用权，以便在此查看通知</string>
+    <string name="notices_open_failed">无法打开此通知</string>
+
+    <!-- Misc -->
+    <string name="empty_slot">空</string>
+    <string name="add_shortcut">添加快捷方式</string>
+    <string name="shortcut_slot_label">数字键 %1$d</string>
+    <string name="home_full">主屏幕快捷方式已满（最多 9 个）</string>
+    <string name="content_apps">打开应用菜单</string>
+    <string name="hidden_badge">已隐藏</string>
+    <string name="choose_home_app">请选择本应用作为默认桌面，以完成设置。</string>
+    <string name="back_longpress_not_set">未设置</string>
+    <string name="back_longpress_choose">选择应用</string>
+    <string name="back_longpress_clear">清除</string>
+    <string name="back_longpress_app_set">长按返回键将打开 %1$s</string>
+    <string name="back_longpress_app_cleared">已清除长按返回键的功能</string>
+    <string name="back_longpress_unset_toast">长按返回键尚未指定应用，请前往设置。</string>
+
+    <!-- Settings hub (unified Options + Launcher Settings) -->
+    <string name="title_settings">设置</string>
+    <string name="cat_appearance">外观</string>
+    <string name="cat_appearance_sub">壁纸、配色、图标</string>
+    <string name="cat_notifications">通知</string>
+    <string name="cat_notifications_sub">角标和使用权</string>
+    <string name="cat_home_keys">主屏幕与按键</string>
+    <string name="cat_home_keys_sub">软键和快捷方式</string>
+    <string name="cat_apps_drawer">应用与菜单</string>
+    <string name="cat_apps_drawer_sub">菜单布局、隐藏应用</string>
+
+    <!-- Settings section headers -->
+    <string name="sec_personalize">个性化</string>
+    <string name="sec_home_apps">主屏幕与应用</string>
+    <string name="sec_system">系统</string>
+    <string name="sec_wallpaper_color">壁纸与配色</string>
+    <string name="sec_icons">图标</string>
+    <string name="sec_notif_access">使用权</string>
+    <string name="sec_notif_home">在主屏幕显示</string>
+    <string name="sec_soft_keys">软键</string>
+    <string name="sec_buttons">按键</string>
+    <string name="sec_shortcuts">快捷方式</string>
+    <string name="sec_app_drawer">应用菜单</string>
+    <string name="sec_motion">动画效果</string>
+
+    <!-- Animations -->
+    <string name="settings_animations">动画效果</string>
+    <string name="settings_animations_sub">关闭后可加快旧款手机的运行速度</string>
+
+    <!-- Settings row subtitles -->
+    <string name="settings_wallpaper_sub">选择背景图片</string>
+    <string name="settings_notif_access_sub">允许 Flip Launcher 读取通知</string>
+    <string name="settings_drawer_view_sub">九宫格或列表布局</string>
+
+    <!-- Launcher Settings -->
+    <string name="title_launcher_settings">桌面设置</string>
+    <string name="opt_launcher_settings">桌面设置</string>
+    <string name="settings_icon_size">应用图标大小</string>
+    <string name="settings_icon_small">小</string>
+    <string name="settings_icon_medium">中</string>
+    <string name="settings_icon_large">大</string>
+    <string name="settings_icon_current">%1$s（%2$d%%）</string>
+    <string name="settings_right_key">主屏幕右软键</string>
+    <string name="settings_right_key_contacts">联系人（默认）</string>
+    <string name="settings_right_key_set">右软键将打开 %1$s</string>
+    <string name="settings_right_key_cleared">右软键已恢复为联系人</string>
+    <string name="settings_left_key">主屏幕左软键</string>
+    <string name="settings_left_key_notices">通知（默认）</string>
+    <string name="settings_left_key_set">左软键将打开 %1$s</string>
+    <string name="settings_left_key_cleared">左软键已恢复为通知</string>
+    <string name="settings_icon_size_set">图标大小已设为 %1$s</string>
+    <string name="settings_icon_pack">图标包</string>
+    <string name="settings_drawer_view">应用菜单布局</string>
+    <string name="settings_drawer_view_grid">九宫格</string>
+    <string name="settings_drawer_view_list">列表</string>
+    <string name="settings_accent_color">主题色</string>
+    <string name="settings_accent_color_set">主题色已设为 %1$s</string>
+    <string name="accent_color_default">青色（默认）</string>
+    <string name="accent_color_red">红色</string>
+    <string name="accent_color_orange">橙色</string>
+    <string name="accent_color_yellow">黄色</string>
+    <string name="accent_color_green">绿色</string>
+    <string name="accent_color_blue">蓝色</string>
+    <string name="accent_color_indigo">靛蓝色</string>
+    <string name="accent_color_violet">紫色</string>
+    <string name="settings_icon_shape">图标形状</string>
+    <string name="settings_icon_shape_set">图标形状已设为 %1$s</string>
+    <string name="icon_shape_squircle">超椭圆</string>
+    <string name="icon_shape_square">方形</string>
+    <string name="icon_shape_circle">圆形</string>
+    <string name="icon_shape_rounded_square">圆角方形</string>
+    <string name="icon_shape_none">原始形状</string>
+    <string name="settings_icon_background">为普通图标添加背景</string>
+
+    <!-- Wallpaper picker -->
+    <string name="title_wallpaper_picker">选择壁纸</string>
+    <string name="wallpaper_picker_more">更多…</string>
+    <string name="wallpaper_set_toast">壁纸已设置</string>
+    <string name="wallpaper_set_failed">无法设置壁纸</string>
+
+    <!-- Toasts -->
+    <string name="toast_already_on_home">主屏幕已有此应用</string>
+    <string name="toast_added_to_home">已添加到主屏幕</string>
+    <string name="toast_app_hidden">已隐藏 %1$s</string>
+    <string name="toast_uninstall_failed">无法卸载应用</string>
+    <string name="toast_not_available">此设备不支持此功能</string>
+    <string name="toast_launch_failed">无法打开 %1$s</string>
+    <string name="toast_launch_unavailable">此应用已不可用</string>
+    <string name="toast_launch_denied">无法打开此应用</string>
+    <string name="toast_no_dialer">没有可用的拨号应用</string>
+    <string name="toast_no_contacts">没有可用的联系人应用</string>
+
+    <!-- Home rail long-press menu -->
+    <string name="railitem_change_app">更换应用</string>
+    <string name="railitem_remove">从主屏幕移除</string>
+
+    <!-- Notices empty state / confirmations -->
+    <string name="notices_empty">没有通知</string>
+    <string name="notices_dismiss_all_title">要清除所有通知吗？</string>
+    <string name="notices_dismiss_all_confirm">全部清除</string>
+    <string name="notices_dismiss_all_cancel">取消</string>
+
+    <!-- Icon packs -->
+    <string name="title_icon_packs">图标包</string>
+    <string name="icon_pack_default">默认（不使用图标包）</string>
+    <string name="icon_pack_reset">图标已恢复默认</string>
+    <string name="icon_pack_applied">已应用 %1$s</string>
+    <string name="icon_picker_choose_pack">选择图标包</string>
+    <string name="icon_picker_built_in">内置图标</string>
+    <string name="icon_picker_applied">图标已更新</string>
+    <string name="icon_picker_reset">图标已恢复默认</string>
+
+    <!-- Notification badges -->
+    <string name="settings_notif_access">通知使用权</string>
+    <string name="settings_notif_access_granted">已授予</string>
+    <string name="settings_notif_access_denied">未授予，点击开启</string>
+    <string name="settings_notif_calls">显示未接来电</string>
+    <string name="settings_notif_messages">显示消息</string>
+    <string name="settings_notif_other">显示其他通知</string>
+    <string name="settings_notif_icon_dots">图标通知圆点</string>
+    <string name="settings_toggle_on">开启</string>
+    <string name="settings_toggle_off">关闭</string>
+    <string name="cd_notif_calls">未接来电</string>
+    <string name="cd_notif_messages">消息</string>
+    <string name="cd_notif_other">其他通知</string>
+    <!-- Interface language -->
+    <string name="settings_language">语言</string>
+    <string name="language_system">跟随系统</string>
+    <string name="language_english">English</string>
+    <string name="language_simplified_chinese">简体中文</string>
+</resources>
