@@ -7,6 +7,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.drawable.AdaptiveIconDrawable
@@ -24,15 +26,16 @@ import kotlin.math.sin
  * Adaptive icons are composited from their own foreground/background layers
  * (the app developer's intended look) and then clipped to the shape — the
  * shape is ours to pick, the artwork inside it stays theirs. Non-adaptive
- * (legacy) icons have no background layer of their own, so one is optionally
- * synthesized from a pale tint of the icon's dominant color.
+ * (legacy) icons may already contain a square plate or may be transparent.
+ * Reuse a complete plate when confidently detected; otherwise keep the original
+ * smaller artwork and optional pale-tinted background.
  */
 object IconShapeRenderer {
 
     /** Square canvas every icon is rendered onto, matching Android's standard adaptive icon size. */
     private const val CANVAS_DP = 108
 
-    /** Legacy icons are drawn smaller than the canvas so they read clearly against their tinted disc. */
+    /** Transparent/uncertain legacy icons retain the upstream scale and tinted disc. */
     private const val LEGACY_ICON_SCALE = 0.62f
 
     /**
@@ -91,6 +94,11 @@ object IconShapeRenderer {
         shape: LauncherPrefs.IconShape,
         backgroundEnabled: Boolean,
     ): Bitmap {
+        if (backgroundEnabled) {
+            // The user wants already-framed legacy icons to fill the selected mask,
+            // but transparent artwork must retain the original 62% treatment.
+            renderExistingPlate(drawable, size, shape)?.let { return it }
+        }
         val content = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(content)
         if (backgroundEnabled) {
@@ -102,6 +110,39 @@ object IconShapeRenderer {
         drawable.draw(canvas)
         // Without a background disc there's nothing to mask into a shape; show the icon untouched.
         return if (backgroundEnabled) applyMask(content, shape, size) else content
+    }
+
+    /** Detect a complete, nearly square legacy plate; never stretch its artwork. */
+    private fun renderExistingPlate(drawable: Drawable, size: Int, shape: LauncherPrefs.IconShape): Bitmap? {
+        val sample = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        try {
+            val iw = drawable.intrinsicWidth
+            val ih = drawable.intrinsicHeight
+            val width = if (iw > 0 && ih > 0 && iw < ih) (size.toFloat() * iw / ih).toInt().coerceAtLeast(1) else size
+            val height = if (iw > 0 && ih > 0 && ih < iw) (size.toFloat() * ih / iw).toInt().coerceAtLeast(1) else size
+            val x = (size - width) / 2
+            val y = (size - height) / 2
+            drawable.setBounds(x, y, x + width, y + height)
+            drawable.draw(Canvas(sample))
+            val pixels = IntArray(size * size)
+            sample.getPixels(pixels, 0, size, 0, 0, size, size)
+            val plate = LegacyTileClassifier.classify(pixels, size, size) ?: return null
+            val b = plate.bounds
+            val content = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(content)
+            // Only fill transparent corners if all four sampled plate edges actually
+            // share a color. Gradient or uncertain backgrounds are left untouched.
+            plate.uniformEdgeColor?.let { canvas.drawColor(it) }
+            val scale = size.toFloat() / minOf(b.width, b.height)
+            val w = b.width * scale
+            val h = b.height * scale
+            canvas.drawBitmap(sample, Rect(b.left, b.top, b.right, b.bottom),
+                RectF((size - w) / 2f, (size - h) / 2f, (size + w) / 2f, (size + h) / 2f),
+                Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            return applyMask(content, shape, size)
+        } finally {
+            sample.recycle()
+        }
     }
 
     /** Clips [content] to [shape], anti-aliased via a mask composite rather than canvas.clipPath. */
