@@ -69,6 +69,15 @@ def check_source():
                     'LocaleListCompat.forLanguageTags("en")',
                     'LocaleListCompat.forLanguageTags("zh-CN")',
                     "AppCompatDelegate.setApplicationLocales(locales)"]), "Language chooser changed")
+    drawer = (src / "AppDrawerActivity.kt").read_text()
+    softkeys = (MAIN / "java/com/flipos/launcher/ui/SoftKeyBar.kt").read_text()
+    require("softKeys.setCenterPlainLabel(if (f21) null else openLabel.uppercase()," in drawer
+            and "invisibleActionLabel = if (f21) openLabel else null" in drawer
+            and "softKeys.setOnCenterClick { openFocused() }" in drawer,
+            "F21 blank drawer center must keep its open action; generic label must remain")
+    require("if (label.isNullOrEmpty() && invisibleActionLabel != null) center.visibility = VISIBLE" in softkeys
+            and "center.contentDescription = invisibleActionLabel" in softkeys,
+            "Blank center must retain touch and accessibility")
     print(f"Source OK: {len(base)} default + {len(zh)} Simplified Chinese strings; {len(refs)} references; internal Settings and both launcher switch routes unchanged.")
 
 def parsed_xmltree(text):
