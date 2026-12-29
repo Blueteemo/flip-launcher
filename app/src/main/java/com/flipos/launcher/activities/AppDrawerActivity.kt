@@ -124,14 +124,23 @@ class AppDrawerActivity : AppCompatActivity() {
         }
 
         softKeys.setLabels(null, null, getString(R.string.softkey_options))
-        softKeys.setCenterPlainLabel(getString(R.string.softkey_select).uppercase())
+        refreshDrawerCenterLabel()
         softKeys.setOnLeftBackClick { finish() }
         softKeys.setOnCenterClick { openFocused() }
         softKeys.setOnRightClick { optionsForFocused() }
     }
 
+    private fun refreshDrawerCenterLabel() {
+        val openLabel = getString(R.string.softkey_open)
+        val f21 = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())
+        // The F21 has a dedicated physical OK key; keep the blank center touch target.
+        softKeys.setCenterPlainLabel(if (f21) null else openLabel.uppercase(),
+            invisibleActionLabel = if (f21) openLabel else null)
+    }
+
     override fun onResume() {
         super.onResume()
+        refreshDrawerCenterLabel()
         softKeys.refreshKeyProfile()
         if (prefs.getAccentColor() != appliedAccentColor) {
             recreate()

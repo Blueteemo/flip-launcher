@@ -68,8 +68,11 @@ class SoftKeyBar @JvmOverloads constructor(
      * (e.g. the App Drawer's "SELECT", which sits over the wallpaper rather
      * than the solid soft-key bar most other screens use).
      */
-    fun setCenterPlainLabel(label: String?) {
+    fun setCenterPlainLabel(label: String?, invisibleActionLabel: String? = null) {
         bind(center, label)
+        // A blank but actionable center key is still visible to touch and accessibility.
+        if (label.isNullOrEmpty() && invisibleActionLabel != null) center.visibility = VISIBLE
+        center.contentDescription = invisibleActionLabel
         centerPlain = true
         appliedF21Visuals = null
         refreshKeyProfile()
