@@ -3,6 +3,9 @@
     <!-- Soft keys / chrome -->
     <dimen name="softkey_height">48dp</dimen>
     <dimen name="softkey_text">15sp</dimen>
+    <dimen name="f21_softkey_height">42dp</dimen>
+    <dimen name="f21_softkey_text">18sp</dimen>
+    <dimen name="f21_softkey_center_text">20sp</dimen>
 
     <!-- Home clock block -->
     <dimen name="clock_text">64sp</dimen>

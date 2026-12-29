@@ -24,13 +24,13 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.os.ConfigurationCompat
-import androidx.core.view.doOnLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.flipos.launcher.data.AppRepository
 import com.flipos.launcher.data.LauncherPrefs
 import com.flipos.launcher.data.NotificationCounts
 import com.flipos.launcher.ui.HomeRailAdapter
+import com.flipos.launcher.ui.F21SoftKeyVisuals
 import com.flipos.launcher.ui.RailItem
 import com.flipos.launcher.util.BackgroundLoader
 import com.flipos.launcher.util.F21HomeKeys
@@ -59,6 +59,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var prefs: LauncherPrefs
     private lateinit var rail: RecyclerView
     private lateinit var appMenuButton: ImageView
+    private var appliedF21SoftKeyVisuals: Boolean? = null
     private lateinit var adapter: HomeRailAdapter
     private lateinit var clock: TextView
     private lateinit var ampm: TextView
@@ -165,9 +166,9 @@ class MainActivity : AppCompatActivity() {
         rail.itemAnimator = null
         // Slot height is computed from the rail's actual height so 5 shortcuts are
         // always visible without scrolling, regardless of screen size/aspect ratio.
-        rail.doOnLayout {
-            val available = it.height - it.paddingTop - it.paddingBottom
-            adapter.setItemHeightPx(available / HomeRailAdapter.SLOTS_VISIBLE)
+        rail.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+            val available = view.height - view.paddingTop - view.paddingBottom
+            if (available > 0) adapter.setItemHeightPx(available / HomeRailAdapter.SLOTS_VISIBLE)
         }
 
         findViewById<TextView>(R.id.softkey_left).setOnClickListener { openLeftKeyApp() }
@@ -238,6 +239,7 @@ class MainActivity : AppCompatActivity() {
         refreshLeftKeyLabel()
         refreshRightKeyLabel()
         appMenuButton.isFocusableInTouchMode = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())
+        refreshHomeSoftKeyVisuals()
         focusAppMenu()
         NotificationCounts.addListener(notifListener)
         updateNotifSummary()
@@ -351,6 +353,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openAppDrawer() = startActivity(Intent(this, AppDrawerActivity::class.java))
+
+    private fun refreshHomeSoftKeyVisuals() {
+        val f21 = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())
+        if (appliedF21SoftKeyVisuals == f21) return
+        appliedF21SoftKeyVisuals = f21
+        val bar = findViewById<View>(R.id.home_softkeys)
+        bar.layoutParams = bar.layoutParams.apply { height = F21SoftKeyVisuals.heightPx(bar, f21) }
+        bar.setBackgroundResource(if (f21) R.drawable.bg_f21_softkey_material else 0)
+        F21SoftKeyVisuals.applyLabel(findViewById(R.id.softkey_left), F21SoftKeyVisuals.Position.LEFT, f21)
+        F21SoftKeyVisuals.applyLabel(findViewById(R.id.softkey_right), F21SoftKeyVisuals.Position.RIGHT, f21)
+        appMenuButton.setImageResource(if (f21) R.drawable.ic_apps_grid_outline else R.drawable.ic_apps_dots)
+        appMenuButton.setBackgroundResource(if (f21) R.drawable.bg_f21_softkey_focus else R.drawable.bg_rail_focus)
+        appMenuButton.backgroundTintList = ColorStateList.valueOf(accentColorAlpha(if (f21) 0xE0 else 0x4D))
+    }
 
     /** Highlight the "open app menu" button by default whenever Home is shown. */
     private fun focusAppMenu() = appMenuButton.post { appMenuButton.requestFocus() }

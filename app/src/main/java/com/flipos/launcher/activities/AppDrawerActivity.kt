@@ -89,7 +89,7 @@ class AppDrawerActivity : AppCompatActivity() {
         // Theme.FlipLauncher.Drawer); these two would otherwise paint over it
         // with their own solid bar, breaking the edge-to-edge KaiOS look.
         titleView.setBackgroundColor(Color.TRANSPARENT)
-        softKeys.setBackgroundColor(Color.TRANSPARENT)
+        softKeys.setWallpaperBacked()
 
         // RecyclerView defaults to focusable so it has somewhere to park focus
         // when it's empty. We always have items and manage focus ourselves, and

@@ -7,6 +7,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -40,6 +41,9 @@ class SoftKeyBar @JvmOverloads constructor(
     private var originalRightLabel: String? = null
     private var originalLeftAction: (() -> Unit)? = null
     private var originalRightAction: (() -> Unit)? = null
+    private var wallpaperBacked = false
+    private var centerPlain = false
+    private var appliedF21Visuals: Boolean? = null
 
     init {
         orientation = HORIZONTAL
@@ -66,8 +70,16 @@ class SoftKeyBar @JvmOverloads constructor(
      */
     fun setCenterPlainLabel(label: String?) {
         bind(center, label)
-        center.background = null
-        center.setTextColor(ContextCompat.getColor(context, R.color.kai_text))
+        centerPlain = true
+        appliedF21Visuals = null
+        refreshKeyProfile()
+    }
+
+    /** The drawer keeps wallpaper behind its controls; generic mode remains transparent. */
+    internal fun setWallpaperBacked() {
+        wallpaperBacked = true
+        appliedF21Visuals = null
+        refreshKeyProfile()
     }
 
     fun setOnLeftClick(action: () -> Unit) {
@@ -92,14 +104,43 @@ class SoftKeyBar @JvmOverloads constructor(
 
     /** Swap labels and click actions together; original/generic layout stays unchanged. */
     internal fun refreshKeyProfile() {
-        val sides = F21HomeKeys.menuSides(Build.MODEL, LauncherPrefs(context).getKeyProfile(),
+        val profile = LauncherPrefs(context).getKeyProfile()
+        val sides = F21HomeKeys.menuSides(Build.MODEL, profile,
             leftIsBack, originalLeftLabel, originalRightLabel, context.getString(R.string.softkey_back))
+        refreshVisuals(F21HomeKeys.enabled(Build.MODEL, profile))
         if (rightBack != sides.rightBack) leftSoftPress.reset()
         rightBack = sides.rightBack
         bind(left, sides.leftLabel)
         bind(right, sides.rightLabel)
         bindClick(left, if (rightBack) originalRightAction else originalLeftAction)
         bindClick(right, if (rightBack) originalLeftAction else originalRightAction)
+    }
+
+    private fun refreshVisuals(f21: Boolean) {
+        if (appliedF21Visuals == f21) return
+        appliedF21Visuals = f21
+        minimumHeight = F21SoftKeyVisuals.heightPx(this, f21)
+        if (f21) {
+            setBackgroundResource(if (wallpaperBacked) R.drawable.bg_f21_softkey_material
+                else R.drawable.bg_f21_softkey_settings)
+        } else {
+            setBackgroundColor(if (wallpaperBacked) android.graphics.Color.TRANSPARENT
+                else ContextCompat.getColor(context, R.color.kai_softkey_bg))
+        }
+        F21SoftKeyVisuals.applyLabel(left, F21SoftKeyVisuals.Position.LEFT, f21)
+        F21SoftKeyVisuals.applyLabel(center, F21SoftKeyVisuals.Position.CENTER, f21)
+        F21SoftKeyVisuals.applyLabel(right, F21SoftKeyVisuals.Position.RIGHT, f21)
+        for (label in listOf(left, center, right)) {
+            label.layoutParams = label.layoutParams.apply {
+                height = if (f21) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+        }
+        val sideColor = ContextCompat.getColor(context, if (f21) R.color.kai_text else R.color.kai_text_secondary)
+        left.setTextColor(sideColor)
+        right.setTextColor(sideColor)
+        center.setBackgroundResource(if (f21 || centerPlain) 0 else R.drawable.softkey_center_bg)
+        center.setTextColor(ContextCompat.getColor(context,
+            if (f21 || centerPlain) R.color.kai_text else R.color.kai_on_accent))
     }
 
     private fun bindClick(view: TextView, action: (() -> Unit)?) {
