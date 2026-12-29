@@ -49,6 +49,9 @@ class HomeRailAdapter(
         return VH(view)
     }
 
+    /** The visible rail's actual app at this zero-based slot; the add tile has no key. */
+    fun shortcutKeyAt(index: Int): String? = items.getOrNull(index)?.app?.key
+
     override fun getItemCount() = items.size
 
     override fun onBindViewHolder(holder: VH, position: Int) = holder.bind(items[position])

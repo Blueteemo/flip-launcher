@@ -61,3 +61,35 @@ internal class F21LeftBackPress {
         }
     }
 }
+
+/** A digit is dispatched only on the matched, uncanceled release.
+ * Keep a long-press target tied to the actual rail order supplied at release.
+ */
+internal class F21DigitPress {
+    sealed interface Result {
+        data class Dial(val digit: String) : Result
+        data class Launch(val appKey: String) : Result
+    }
+
+    private var pendingKeyCode: Int? = null
+
+    fun reset() { pendingKeyCode = null }
+
+    fun down(keyCode: Int, repeatCount: Int) {
+        if (keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 && repeatCount == 0) {
+            pendingKeyCode = keyCode
+        }
+    }
+
+    fun up(keyCode: Int, canceled: Boolean, heldMillis: Long, longPressMillis: Long,
+           shortcutAt: (Int) -> String?): Result? {
+        if (keyCode != pendingKeyCode) return null
+        pendingKeyCode = null
+        if (canceled || keyCode !in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9) return null
+        val index = keyCode - KeyEvent.KEYCODE_1
+        if (heldMillis >= longPressMillis) {
+            shortcutAt(index)?.let { return Result.Launch(it) }
+        }
+        return Result.Dial((index + 1).toString())
+    }
+}

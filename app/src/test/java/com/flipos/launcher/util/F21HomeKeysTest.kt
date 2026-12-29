@@ -62,4 +62,39 @@ class F21HomeKeysTest {
         assertFalse(press.handle(F21HomeKeys.Action.RIGHT, KeyEvent.ACTION_UP, 0, false) { backs++ })
         assertEquals(1, backs)
     }
+    @Test fun longDigitSelectsExactRailSlotAndShortDigitDials() {
+        val press = F21DigitPress()
+        val apps = listOf("java", "video", "files", "browser", "settings", "sixth", "seventh", "eighth", "ninth")
+        fun release(keyCode: Int, held: Long, repeat: Boolean = false): F21DigitPress.Result? {
+            press.down(keyCode, 0)
+            if (repeat) press.down(keyCode, 1)
+            return press.up(keyCode, false, held, 500L) { apps.getOrNull(it) }
+        }
+        assertEquals(F21DigitPress.Result.Dial("1"), release(KeyEvent.KEYCODE_1, 499L))
+        for (i in apps.indices) {
+            assertEquals(F21DigitPress.Result.Launch(apps[i]),
+                release(KeyEvent.KEYCODE_1 + i, 500L, repeat = true))
+        }
+        press.down(KeyEvent.KEYCODE_6, 0)
+        assertEquals(F21DigitPress.Result.Dial("6"),
+            press.up(KeyEvent.KEYCODE_6, false, 1000L, 500L) { null })
+    }
+
+    @Test fun digitReleaseIgnoresCanceledRepeatedAndUnmatchedEvents() {
+        val press = F21DigitPress()
+        val key = KeyEvent.KEYCODE_1
+        fun up(canceled: Boolean = false, keyCode: Int = key) =
+            press.up(keyCode, canceled, 1000L, 500L) { "app" }
+        assertNull(up())
+        press.down(key, 0)
+        assertNull(up(canceled = true))
+        assertNull(up())
+        press.down(key, 0)
+        assertNull(up(keyCode = KeyEvent.KEYCODE_2))
+        assertEquals(F21DigitPress.Result.Launch("app"), up())
+        assertNull(up())
+        press.down(key, 0)
+        press.reset()
+        assertNull(up())
+    }
 }

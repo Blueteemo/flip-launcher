@@ -34,6 +34,7 @@ import com.flipos.launcher.ui.HomeRailAdapter
 import com.flipos.launcher.ui.RailItem
 import com.flipos.launcher.util.BackgroundLoader
 import com.flipos.launcher.util.F21HomeKeys
+import com.flipos.launcher.util.F21DigitPress
 import com.flipos.launcher.util.accentColorAlpha
 import com.flipos.launcher.util.launchAppByKey
 import java.text.SimpleDateFormat
@@ -48,8 +49,9 @@ import java.util.Locale
  *
  * Tap a rail icon (or D-pad to it and press OK) to launch it. Typing a digit -
  * or `*` / `#` - anywhere on Home opens the phone dialer prefilled with it: on
- * Home the number keys are a dialer shortcut, not a rail launcher (the rail is
- * driven by focus + OK). The center button opens All Apps; long-pressing it
+ * Home the short number keys are a dialer shortcut. The F21 profile also
+ * launches a pinned rail app with a long press of its digit (1–9).
+ * The center button opens All Apps; long-pressing it
  * opens Settings.
  */
 class MainActivity : AppCompatActivity() {
@@ -84,6 +86,7 @@ class MainActivity : AppCompatActivity() {
     /** Set once a Back long-press has fired, so the matching key-up doesn't also open the drawer. */
     private var backLongPressHandled = false
     private var pendingF21HomeKey: F21HomeKeys.Action? = null
+    private val f21DigitPress = F21DigitPress()
 
     /** The accent color applied this onCreate, so [onResume] can detect a change and [recreate]. */
     private var appliedAccentColor: LauncherPrefs.AccentColor? = null
@@ -248,6 +251,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         pendingF21HomeKey = null
+        f21DigitPress.reset()
         super.onPause()
         unregisterReceiver(timeReceiver)
         unregisterReceiver(packageReceiver)
@@ -419,7 +423,34 @@ class MainActivity : AppCompatActivity() {
 
     // ----------------------------------------------------------- Key handling
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        if (!hasFocus) f21DigitPress.reset()
+        super.onWindowFocusChanged(hasFocus)
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Do not move focus into the dialer or another app until the entire
+        // physical digit press is consumed. Synthetic keys and generic profile
+        // retain the upstream dialer path.
+        if (event.keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 &&
+            event.scanCode != 0 && F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())) {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> {
+                    f21DigitPress.down(event.keyCode, event.repeatCount)
+                    return true
+                }
+                KeyEvent.ACTION_UP -> {
+                    when (val result = f21DigitPress.up(event.keyCode, event.isCanceled,
+                        event.eventTime - event.downTime, ViewConfiguration.getLongPressTimeout().toLong(),
+                        adapter::shortcutKeyAt)) {
+                        is F21DigitPress.Result.Launch -> launchAppByKey(result.appKey)
+                        is F21DigitPress.Result.Dial -> startDial(result.digit)
+                        null -> Unit
+                    }
+                    return true
+                }
+            }
+        }
         val action = F21HomeKeys.action(Build.MODEL, event.keyCode, event.scanCode, prefs.getKeyProfile())
             ?: return super.dispatchKeyEvent(event)
         // A focused rail shortcut keeps its normal D-pad/OK click semantics.

@@ -187,6 +187,7 @@
     <string name="cd_notif_calls">未接来电</string>
     <string name="cd_notif_messages">消息</string>
     <string name="cd_notif_other">其他通知</string>
+    <string name="shortcut_longpress_hint">在主屏幕长按数字 1–9 打开对应应用</string>
     <string name="settings_key_profile">按键适配</string>
     <string name="key_profile_auto">自动识别（默认）</string>
     <string name="key_profile_generic">通用（原版）</string>

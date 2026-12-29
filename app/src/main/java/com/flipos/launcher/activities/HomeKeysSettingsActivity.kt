@@ -4,6 +4,7 @@ import com.flipos.launcher.R
 
 import android.app.AlertDialog
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.widget.Toast
@@ -99,13 +100,19 @@ class HomeKeysSettingsActivity : BaseListActivity() {
         adapter.submit(
             listOf(
                 Row.section(getString(R.string.sec_soft_keys)),
-                Row(id = ID_KEY_PROFILE, title = getString(R.string.settings_key_profile), trailing = getString(profileLabel(prefs.getKeyProfile())), chevron = true),
+                Row(id = ID_KEY_PROFILE, title = getString(R.string.settings_key_profile), subtitle = getString(profileLabel(prefs.getKeyProfile())), chevron = true),
                 Row(id = ID_LEFT_KEY, title = getString(R.string.settings_left_key), trailing = leftLabel, chevron = true),
                 Row(id = ID_RIGHT_KEY, title = getString(R.string.settings_right_key), trailing = rightLabel, chevron = true),
                 Row.section(getString(R.string.sec_buttons)),
                 Row(id = ID_BACK_LONGPRESS, title = getString(R.string.opt_back_longpress), trailing = backLabel, chevron = true),
                 Row.section(getString(R.string.sec_shortcuts)),
-                Row(id = ID_SHORTCUTS, title = getString(R.string.opt_customize_shortcuts), chevron = true),
+                Row(
+                    id = ID_SHORTCUTS,
+                    title = getString(R.string.opt_customize_shortcuts),
+                    subtitle = if (F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()))
+                        getString(R.string.shortcut_longpress_hint) else null,
+                    chevron = true,
+                ),
             ),
         )
     }

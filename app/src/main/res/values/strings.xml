@@ -187,6 +187,7 @@
     <string name="cd_notif_calls">Missed calls</string>
     <string name="cd_notif_messages">Messages</string>
     <string name="cd_notif_other">Other notifications</string>
+    <string name="shortcut_longpress_hint">Hold 1–9 on Home to open the corresponding shortcut</string>
     <string name="settings_key_profile">Key profile</string>
     <string name="key_profile_auto">Auto-detect (default)</string>
     <string name="key_profile_generic">Generic (original)</string>
