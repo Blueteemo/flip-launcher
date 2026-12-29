@@ -32,14 +32,13 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.io.InputStream
-import kotlin.math.roundToInt
 
 /** Static frost from only an image selected by the user in the launcher.
  * Never reads the system wallpaper, requests storage access or runs a service.
  */
 internal object WallpaperFrost {
     private const val CACHE_NAME = "selected-wallpaper-frost.bin"
-    private const val MAGIC = 0x46524F31
+    private const val MAGIC = 0x46524F32
     private const val MAX_SOURCE_SIDE = 2048
     private val cacheLock = Any()
 
@@ -120,8 +119,8 @@ internal object WallpaperFrost {
         try {
             val pixels = IntArray(size.width * size.height)
             small.getPixels(pixels, 0, size.width, 0, 0, size.width, size.height)
-            val radius = (12f * key.densityDpi / 160f * size.height / key.height).roundToInt().coerceAtLeast(1)
-            val blurred = FrostPixels.blur(pixels, size.width, size.height, radius)
+            val sigma = FrostPixels.cacheSigma(key, size)
+            val blurred = FrostPixels.blur(pixels, size.width, size.height, sigma)
             result.setPixels(blurred, 0, size.width, 0, 0, size.width, size.height)
             synchronized(cacheLock) {
                 val file = cache(context)
