@@ -138,7 +138,7 @@ class IconPickerActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (::softKeys.isInitialized && softKeys.dispatchF21LeftBack(event)) return true
+        if (::softKeys.isInitialized && softKeys.dispatchF21MenuKeys(event)) return true
         return super.dispatchKeyEvent(event)
     }
 

@@ -38,8 +38,8 @@ class F21HomeKeysTest {
         assertNull(F21HomeKeys.action("Other model", KeyEvent.KEYCODE_BACK, 0, f21))
     }
 
-    @Test fun physicalLeftBackOnlyFiresOnceOnMatchedUncanceledRelease() {
-        val press = F21LeftBackPress()
+    @Test fun physicalLeftSoftActionOnlyFiresOnceOnMatchedUncanceledRelease() {
+        val press = F21LeftSoftPress()
         val left = F21HomeKeys.Action.LEFT
         var backs = 0
         fun event(action: Int, repeat: Int = 0, canceled: Boolean = false) =
@@ -96,5 +96,27 @@ class F21HomeKeysTest {
         press.down(key, 0)
         press.reset()
         assertNull(up())
+    }
+    @Test fun f21MenusSwapBackAndSecondaryLabelsOnlyForOptedInScreens() {
+        val auto = F21HomeKeys.Profile.AUTO
+        val generic = F21HomeKeys.Profile.GENERIC
+        val f21 = F21HomeKeys.Profile.F21_PRO
+        fun sides(model: String, profile: F21HomeKeys.Profile, hasBack: Boolean,
+                  left: String?, right: String?) =
+            F21HomeKeys.menuSides(model, profile, hasBack, left, right, "Back")
+        assertEquals(F21HomeKeys.MenuSides(null, "Back", true),
+            sides("F21 Pro", auto, true, "Back", null))
+        assertEquals(F21HomeKeys.MenuSides("Options", "Back", true),
+            sides("F21 Pro", auto, true, null, "Options"))
+        assertEquals(F21HomeKeys.MenuSides("Clear", "Back", true),
+            sides("F21 Pro", auto, true, "Back", "Clear"))
+        assertEquals(F21HomeKeys.MenuSides("Dismiss", "Dismiss all", false),
+            sides("F21 Pro", auto, false, "Dismiss", "Dismiss all"))
+        assertEquals(F21HomeKeys.MenuSides("Back", "Options", false),
+            sides("F21 Pro", generic, true, "Back", "Options"))
+        assertEquals(F21HomeKeys.MenuSides("Back", "Options", false),
+            sides("Other", auto, true, "Back", "Options"))
+        assertEquals(F21HomeKeys.MenuSides("Options", "Back", true),
+            sides("Other", f21, true, "Back", "Options"))
     }
 }

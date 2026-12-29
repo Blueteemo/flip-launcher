@@ -21,6 +21,14 @@ internal object F21HomeKeys {
         Profile.F21_PRO -> true
     }
 
+    data class MenuSides(val leftLabel: String?, val rightLabel: String?, val rightBack: Boolean)
+
+    /** Only menus with an explicit Back action swap sides in the F21 profile. */
+    fun menuSides(model: String, profile: Profile, hasBack: Boolean,
+                  left: String?, right: String?, backLabel: String): MenuSides =
+        if (hasBack && enabled(model, profile)) MenuSides(right, left ?: backLabel, true)
+        else MenuSides(left, right, false)
+
     fun isF21(model: String): Boolean =
         model.trim().replace('_', ' ').lowercase(Locale.ROOT) == "f21 pro"
 
@@ -37,14 +45,14 @@ internal object F21HomeKeys {
     }
 }
 
-/** Pairs physical left down/up; never fires on repeat, cancellation or an orphaned key-up. */
-internal class F21LeftBackPress {
+/** Pairs physical left soft-key down/up without repeating or firing after cancellation. */
+internal class F21LeftSoftPress {
     private var pending = false
 
     fun reset() { pending = false }
 
     fun handle(action: F21HomeKeys.Action?, eventAction: Int, repeatCount: Int,
-               canceled: Boolean, onBack: () -> Unit): Boolean {
+               canceled: Boolean, onActivate: () -> Unit): Boolean {
         if (action != F21HomeKeys.Action.LEFT) return false
         return when (eventAction) {
             KeyEvent.ACTION_DOWN -> {
@@ -54,7 +62,7 @@ internal class F21LeftBackPress {
             KeyEvent.ACTION_UP -> {
                 val matched = pending
                 pending = false
-                if (matched && !canceled) onBack()
+                if (matched && !canceled) onActivate()
                 true
             }
             else -> false

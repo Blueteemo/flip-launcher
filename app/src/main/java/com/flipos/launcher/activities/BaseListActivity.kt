@@ -54,12 +54,13 @@ abstract class BaseListActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (::softKeys.isInitialized && softKeys.dispatchF21LeftBack(event)) return true
+        if (::softKeys.isInitialized && softKeys.dispatchF21MenuKeys(event)) return true
         return super.dispatchKeyEvent(event)
     }
 
     override fun onResume() {
         super.onResume()
+        softKeys.refreshKeyProfile()
         // The accent color may have changed in Settings while this activity was
         // backgrounded; theme overlays only apply at onCreate, so recreate to pick it up.
         if (LauncherPrefs(this).getAccentColor() != appliedAccentColor) {

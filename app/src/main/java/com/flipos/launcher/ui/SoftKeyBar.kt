@@ -6,13 +6,14 @@ import android.os.Build
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
+import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.flipos.launcher.R
 import com.flipos.launcher.data.LauncherPrefs
 import com.flipos.launcher.util.F21HomeKeys
-import com.flipos.launcher.util.F21LeftBackPress
+import com.flipos.launcher.util.F21LeftSoftPress
 
 /**
  * The three-button bar pinned to the bottom of every screen, mimicking a
@@ -32,8 +33,13 @@ class SoftKeyBar @JvmOverloads constructor(
     private val left: TextView
     private val center: TextView
     private val right: TextView
-    private val leftBackPress = F21LeftBackPress()
+    private val leftSoftPress = F21LeftSoftPress()
     private var leftIsBack = false
+    private var rightBack = false
+    private var originalLeftLabel: String? = null
+    private var originalRightLabel: String? = null
+    private var originalLeftAction: (() -> Unit)? = null
+    private var originalRightAction: (() -> Unit)? = null
 
     init {
         orientation = HORIZONTAL
@@ -47,9 +53,10 @@ class SoftKeyBar @JvmOverloads constructor(
     }
 
     fun setLabels(left: String?, center: String?, right: String?) {
-        bind(this.left, left)
+        originalLeftLabel = left
+        originalRightLabel = right
         bind(this.center, center)
-        bind(this.right, right)
+        refreshKeyProfile()
     }
 
     /**
@@ -65,34 +72,55 @@ class SoftKeyBar @JvmOverloads constructor(
 
     fun setOnLeftClick(action: () -> Unit) {
         leftIsBack = false
-        leftBackPress.reset()
-        left.setOnClickListener { action() }
+        originalLeftAction = action
+        refreshKeyProfile()
     }
 
-    /** Opt in only on screens where the visible left soft key means Back. */
+    /** Opt in on navigation screens whose original left soft key means Back. */
     fun setOnLeftBackClick(action: () -> Unit) {
-        setOnLeftClick(action)
         leftIsBack = true
+        originalLeftAction = action
+        refreshKeyProfile()
     }
 
-    internal fun dispatchF21LeftBack(event: KeyEvent): Boolean {
-        if (!leftIsBack || left.visibility != VISIBLE) {
-            leftBackPress.reset()
-            return false
-        }
+    fun setOnCenterClick(action: () -> Unit) = center.setOnClickListener { action() }
+
+    fun setOnRightClick(action: () -> Unit) {
+        originalRightAction = action
+        refreshKeyProfile()
+    }
+
+    /** Swap labels and click actions together; original/generic layout stays unchanged. */
+    internal fun refreshKeyProfile() {
+        val sides = F21HomeKeys.menuSides(Build.MODEL, LauncherPrefs(context).getKeyProfile(),
+            leftIsBack, originalLeftLabel, originalRightLabel, context.getString(R.string.softkey_back))
+        if (rightBack != sides.rightBack) leftSoftPress.reset()
+        rightBack = sides.rightBack
+        bind(left, sides.leftLabel)
+        bind(right, sides.rightLabel)
+        bindClick(left, if (rightBack) originalRightAction else originalLeftAction)
+        bindClick(right, if (rightBack) originalLeftAction else originalRightAction)
+    }
+
+    private fun bindClick(view: TextView, action: (() -> Unit)?) {
+        view.setOnClickListener(action?.let { callback -> View.OnClickListener { callback() } })
+    }
+
+    internal fun dispatchF21MenuKeys(event: KeyEvent): Boolean {
+        if (!rightBack) return false
+        // The physical right key is Android BACK. Leave it entirely to native
+        // navigation, including the ROM's long-press Recents handling.
         val action = F21HomeKeys.action(Build.MODEL, event.keyCode, event.scanCode,
             LauncherPrefs(context).getKeyProfile())
-        return leftBackPress.handle(action, event.action, event.repeatCount, event.isCanceled) {
-            left.performClick()
+        return leftSoftPress.handle(action, event.action, event.repeatCount, event.isCanceled) {
+            if (left.visibility == VISIBLE) left.performClick()
         }
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-        if (!hasWindowFocus) leftBackPress.reset()
+        if (!hasWindowFocus) leftSoftPress.reset()
         super.onWindowFocusChanged(hasWindowFocus)
     }
-    fun setOnCenterClick(action: () -> Unit) = center.setOnClickListener { action() }
-    fun setOnRightClick(action: () -> Unit) = right.setOnClickListener { action() }
 
     private fun bind(view: TextView, label: String?) {
         view.text = label ?: ""

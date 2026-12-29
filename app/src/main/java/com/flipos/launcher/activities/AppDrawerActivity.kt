@@ -121,13 +121,14 @@ class AppDrawerActivity : AppCompatActivity() {
 
         softKeys.setLabels(null, null, getString(R.string.softkey_options))
         softKeys.setCenterPlainLabel(getString(R.string.softkey_select).uppercase())
-        softKeys.setOnLeftClick { finish() }
+        softKeys.setOnLeftBackClick { finish() }
         softKeys.setOnCenterClick { openFocused() }
         softKeys.setOnRightClick { optionsForFocused() }
     }
 
     override fun onResume() {
         super.onResume()
+        softKeys.refreshKeyProfile()
         if (prefs.getAccentColor() != appliedAccentColor) {
             recreate()
             return
@@ -435,6 +436,11 @@ class AppDrawerActivity : AppCompatActivity() {
     }
 
     // ----------------------------------------------------------- Key handling
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (::softKeys.isInitialized && softKeys.dispatchF21MenuKeys(event)) return true
+        return super.dispatchKeyEvent(event)
+    }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         // Guard auto-repeat only for keys that must act once per press (launching

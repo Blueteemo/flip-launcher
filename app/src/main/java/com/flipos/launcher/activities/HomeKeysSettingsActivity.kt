@@ -134,6 +134,7 @@ class HomeKeysSettingsActivity : BaseListActivity() {
             .setTitle(R.string.settings_key_profile)
             .setSingleChoiceItems(labels, profiles.indexOf(prefs.getKeyProfile())) { dialog, which ->
                 prefs.setKeyProfile(profiles[which])
+                softKeys.refreshKeyProfile()
                 dialog.dismiss()
                 refreshRows()
             }
