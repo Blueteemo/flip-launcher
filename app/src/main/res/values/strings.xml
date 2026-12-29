@@ -187,6 +187,11 @@
     <string name="cd_notif_calls">Missed calls</string>
     <string name="cd_notif_messages">Messages</string>
     <string name="cd_notif_other">Other notifications</string>
+    <string name="settings_key_profile">Key profile</string>
+    <string name="key_profile_auto">Auto-detect (default)</string>
+    <string name="key_profile_generic">Generic (original)</string>
+    <string name="key_profile_f21">Qin F21 Pro</string>
+
     <!-- Interface language -->
     <string name="settings_language">Language</string>
     <string name="language_system">Follow system</string>

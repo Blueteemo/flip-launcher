@@ -176,7 +176,7 @@ class MainActivity : AppCompatActivity() {
             setOnLongClickListener { openOptions(); true }
             // On F21, keep the menu focus available after touch use so the first
             // physical OK does not merely focus the first shortcut.
-            if (F21HomeKeys.isF21(Build.MODEL)) isFocusableInTouchMode = true
+            isFocusableInTouchMode = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())
             // Left jumps straight to the first pinned shortcut. The soft keys
             // either side of this button aren't keyboard-focusable, so without
             // this, default focus search would still wander into the rail on
@@ -234,6 +234,7 @@ class MainActivity : AppCompatActivity() {
         refreshShortcuts()
         refreshLeftKeyLabel()
         refreshRightKeyLabel()
+        appMenuButton.isFocusableInTouchMode = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())
         focusAppMenu()
         NotificationCounts.addListener(notifListener)
         updateNotifSummary()
@@ -419,7 +420,7 @@ class MainActivity : AppCompatActivity() {
     // ----------------------------------------------------------- Key handling
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val action = F21HomeKeys.action(Build.MODEL, event.keyCode, event.scanCode)
+        val action = F21HomeKeys.action(Build.MODEL, event.keyCode, event.scanCode, prefs.getKeyProfile())
             ?: return super.dispatchKeyEvent(event)
         // A focused rail shortcut keeps its normal D-pad/OK click semantics.
         // Capture OK before Android restores focus from touch mode only when

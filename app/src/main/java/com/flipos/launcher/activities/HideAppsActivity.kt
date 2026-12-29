@@ -35,7 +35,7 @@ class HideAppsActivity : BaseListActivity() {
             getString(R.string.softkey_toggle),
             null,
         )
-        softKeys.setOnLeftClick { finish() }
+        softKeys.setOnLeftBackClick { finish() }
         softKeys.setOnCenterClick { toggle(focusedPosition()) }
     }
 

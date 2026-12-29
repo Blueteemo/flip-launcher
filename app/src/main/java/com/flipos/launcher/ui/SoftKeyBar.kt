@@ -2,12 +2,17 @@ package com.flipos.launcher.ui
 
 import android.content.Context
 import android.util.AttributeSet
+import android.os.Build
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.flipos.launcher.R
+import com.flipos.launcher.data.LauncherPrefs
+import com.flipos.launcher.util.F21HomeKeys
+import com.flipos.launcher.util.F21LeftBackPress
 
 /**
  * The three-button bar pinned to the bottom of every screen, mimicking a
@@ -27,6 +32,8 @@ class SoftKeyBar @JvmOverloads constructor(
     private val left: TextView
     private val center: TextView
     private val right: TextView
+    private val leftBackPress = F21LeftBackPress()
+    private var leftIsBack = false
 
     init {
         orientation = HORIZONTAL
@@ -56,7 +63,34 @@ class SoftKeyBar @JvmOverloads constructor(
         center.setTextColor(ContextCompat.getColor(context, R.color.kai_text))
     }
 
-    fun setOnLeftClick(action: () -> Unit) = left.setOnClickListener { action() }
+    fun setOnLeftClick(action: () -> Unit) {
+        leftIsBack = false
+        leftBackPress.reset()
+        left.setOnClickListener { action() }
+    }
+
+    /** Opt in only on screens where the visible left soft key means Back. */
+    fun setOnLeftBackClick(action: () -> Unit) {
+        setOnLeftClick(action)
+        leftIsBack = true
+    }
+
+    internal fun dispatchF21LeftBack(event: KeyEvent): Boolean {
+        if (!leftIsBack || left.visibility != VISIBLE) {
+            leftBackPress.reset()
+            return false
+        }
+        val action = F21HomeKeys.action(Build.MODEL, event.keyCode, event.scanCode,
+            LauncherPrefs(context).getKeyProfile())
+        return leftBackPress.handle(action, event.action, event.repeatCount, event.isCanceled) {
+            left.performClick()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        if (!hasWindowFocus) leftBackPress.reset()
+        super.onWindowFocusChanged(hasWindowFocus)
+    }
     fun setOnCenterClick(action: () -> Unit) = center.setOnClickListener { action() }
     fun setOnRightClick(action: () -> Unit) = right.setOnClickListener { action() }
 

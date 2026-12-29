@@ -51,7 +51,7 @@ class ShortcutConfigActivity : BaseListActivity() {
             getString(R.string.softkey_select),
             getString(R.string.softkey_clear),
         )
-        softKeys.setOnLeftClick { finish() }
+        softKeys.setOnLeftBackClick { finish() }
         softKeys.setOnCenterClick { onRowClick(focusedPosition()) }
         softKeys.setOnRightClick { clearAt(focusedPosition()) }
     }

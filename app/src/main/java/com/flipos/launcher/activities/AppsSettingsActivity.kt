@@ -35,7 +35,7 @@ class AppsSettingsActivity : BaseListActivity() {
             getString(R.string.softkey_select),
             null,
         )
-        softKeys.setOnLeftClick { finish() }
+        softKeys.setOnLeftBackClick { finish() }
         softKeys.setOnCenterClick { focusedPosition().takeIf { it >= 0 }?.let { dispatch(it) } }
         refreshRows()
         focusFirst()

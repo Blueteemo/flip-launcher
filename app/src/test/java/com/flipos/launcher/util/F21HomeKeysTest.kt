@@ -3,6 +3,8 @@ package com.flipos.launcher.util
 import android.view.KeyEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class F21HomeKeysTest {
@@ -19,5 +21,45 @@ class F21HomeKeysTest {
         assertNull(F21HomeKeys.action("F21 Pro+", KeyEvent.KEYCODE_MENU, 139))
         assertNull(F21HomeKeys.action("another phone", KeyEvent.KEYCODE_BACK, 158))
         assertNull(F21HomeKeys.action("F21 Pro", KeyEvent.KEYCODE_DPAD_LEFT, 105))
+    }
+    @Test fun profilesDefaultToAutoAndAllowExplicitOverride() {
+        val auto = F21HomeKeys.Profile.AUTO
+        val generic = F21HomeKeys.Profile.GENERIC
+        val f21 = F21HomeKeys.Profile.F21_PRO
+        assertEquals(auto, F21HomeKeys.Profile.fromKey(null))
+        assertEquals(auto, F21HomeKeys.Profile.fromKey("unknown"))
+        assertEquals(generic, F21HomeKeys.Profile.fromKey("generic"))
+        assertEquals(f21, F21HomeKeys.Profile.fromKey("f21_pro"))
+        assertTrue(F21HomeKeys.enabled("F21_Pro", auto))
+        assertFalse(F21HomeKeys.enabled("F21 Pro+", auto))
+        assertNull(F21HomeKeys.action("F21 Pro", KeyEvent.KEYCODE_MENU, 139, generic))
+        assertEquals(F21HomeKeys.Action.LEFT, F21HomeKeys.action("Other model", KeyEvent.KEYCODE_MENU, 139, f21))
+        assertNull(F21HomeKeys.action("Other model", KeyEvent.KEYCODE_MENU, 0, f21))
+        assertNull(F21HomeKeys.action("Other model", KeyEvent.KEYCODE_BACK, 0, f21))
+    }
+
+    @Test fun physicalLeftBackOnlyFiresOnceOnMatchedUncanceledRelease() {
+        val press = F21LeftBackPress()
+        val left = F21HomeKeys.Action.LEFT
+        var backs = 0
+        fun event(action: Int, repeat: Int = 0, canceled: Boolean = false) =
+            press.handle(left, action, repeat, canceled) { backs++ }
+        assertTrue(event(KeyEvent.ACTION_UP))
+        assertEquals(0, backs)
+        assertTrue(event(KeyEvent.ACTION_DOWN))
+        assertTrue(event(KeyEvent.ACTION_DOWN, repeat = 1))
+        assertEquals(0, backs)
+        assertTrue(event(KeyEvent.ACTION_UP))
+        assertTrue(event(KeyEvent.ACTION_UP))
+        assertEquals(1, backs)
+        event(KeyEvent.ACTION_DOWN)
+        event(KeyEvent.ACTION_UP, canceled = true)
+        assertEquals(1, backs)
+        event(KeyEvent.ACTION_DOWN)
+        press.reset()
+        event(KeyEvent.ACTION_UP)
+        assertEquals(1, backs)
+        assertFalse(press.handle(F21HomeKeys.Action.RIGHT, KeyEvent.ACTION_UP, 0, false) { backs++ })
+        assertEquals(1, backs)
     }
 }

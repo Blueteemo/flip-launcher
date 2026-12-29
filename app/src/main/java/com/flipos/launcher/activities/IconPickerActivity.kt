@@ -24,6 +24,8 @@ import com.flipos.launcher.util.BackgroundLoader
  * with no icon pack installed).
  */
 class IconPickerActivity : AppCompatActivity() {
+    private lateinit var softKeys: SoftKeyBar
+
 
     private lateinit var prefs: LauncherPrefs
     private lateinit var appKey: String
@@ -54,7 +56,7 @@ class IconPickerActivity : AppCompatActivity() {
         grid = findViewById(R.id.apps_grid)
         grid.itemAnimator = null
         findViewById<View>(R.id.page_indicator).visibility = View.GONE
-        val softKeys = findViewById<SoftKeyBar>(R.id.soft_keys)
+        softKeys = findViewById<SoftKeyBar>(R.id.soft_keys)
 
         adapter = IconGridAdapter(
             onClick = { name -> applyIcon(name) },
@@ -70,7 +72,7 @@ class IconPickerActivity : AppCompatActivity() {
         grid.adapter = adapter
 
         softKeys.setLabels(getString(R.string.softkey_back), null, null)
-        softKeys.setOnLeftClick { finish() }
+        softKeys.setOnLeftBackClick { finish() }
 
         titleView.text = getString(R.string.icon_picker_choose_pack)
         choosePack()
@@ -133,6 +135,11 @@ class IconPickerActivity : AppCompatActivity() {
         prefs.setIconOverride(appKey, pack, name)
         Toast.makeText(this, R.string.icon_picker_applied, Toast.LENGTH_SHORT).show()
         finish()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (::softKeys.isInitialized && softKeys.dispatchF21LeftBack(event)) return true
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {

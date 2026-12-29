@@ -12,6 +12,7 @@ import com.flipos.launcher.data.AppRepository
 import com.flipos.launcher.data.LauncherPrefs
 import com.flipos.launcher.ui.ListRowAdapter
 import com.flipos.launcher.ui.Row
+import com.flipos.launcher.util.F21HomeKeys
 
 /** Home screen key bindings and shortcut management. */
 class HomeKeysSettingsActivity : BaseListActivity() {
@@ -61,6 +62,7 @@ class HomeKeysSettingsActivity : BaseListActivity() {
         prefs = LauncherPrefs(this)
         titleView.text = getString(R.string.cat_home_keys)
 
+        actions[ID_KEY_PROFILE] = { chooseKeyProfile() }
         actions[ID_LEFT_KEY] = { chooseLeftKey() }
         actions[ID_RIGHT_KEY] = { chooseRightKey() }
         actions[ID_BACK_LONGPRESS] = { configureBackLongPress() }
@@ -74,7 +76,7 @@ class HomeKeysSettingsActivity : BaseListActivity() {
             getString(R.string.softkey_select),
             null,
         )
-        softKeys.setOnLeftClick { finish() }
+        softKeys.setOnLeftBackClick { finish() }
         softKeys.setOnCenterClick { focusedPosition().takeIf { it >= 0 }?.let { dispatch(it) } }
         refreshRows()
         focusFirst()
@@ -97,6 +99,7 @@ class HomeKeysSettingsActivity : BaseListActivity() {
         adapter.submit(
             listOf(
                 Row.section(getString(R.string.sec_soft_keys)),
+                Row(id = ID_KEY_PROFILE, title = getString(R.string.settings_key_profile), trailing = getString(profileLabel(prefs.getKeyProfile())), chevron = true),
                 Row(id = ID_LEFT_KEY, title = getString(R.string.settings_left_key), trailing = leftLabel, chevron = true),
                 Row(id = ID_RIGHT_KEY, title = getString(R.string.settings_right_key), trailing = rightLabel, chevron = true),
                 Row.section(getString(R.string.sec_buttons)),
@@ -109,6 +112,26 @@ class HomeKeysSettingsActivity : BaseListActivity() {
 
     private fun dispatch(position: Int) {
         adapter.rowAt(position)?.id?.let { actions[it]?.invoke() }
+    }
+
+    private fun profileLabel(profile: F21HomeKeys.Profile): Int = when (profile) {
+        F21HomeKeys.Profile.AUTO -> R.string.key_profile_auto
+        F21HomeKeys.Profile.GENERIC -> R.string.key_profile_generic
+        F21HomeKeys.Profile.F21_PRO -> R.string.key_profile_f21
+    }
+
+    private fun chooseKeyProfile() {
+        val profiles = F21HomeKeys.Profile.entries
+        val labels = profiles.map { getString(profileLabel(it)) }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.settings_key_profile)
+            .setSingleChoiceItems(labels, profiles.indexOf(prefs.getKeyProfile())) { dialog, which ->
+                prefs.setKeyProfile(profiles[which])
+                dialog.dismiss()
+                refreshRows()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun chooseRightKey() {
@@ -177,6 +200,7 @@ class HomeKeysSettingsActivity : BaseListActivity() {
     }
 
     companion object {
+        private const val ID_KEY_PROFILE = "key_profile"
         private const val ID_LEFT_KEY = "left_key"
         private const val ID_RIGHT_KEY = "right_key"
         private const val ID_BACK_LONGPRESS = "back_longpress"

@@ -36,7 +36,7 @@ class IconPackActivity : BaseListActivity() {
         listView.adapter = adapter
 
         softKeys.setLabels(getString(R.string.softkey_back), getString(R.string.softkey_select), null)
-        softKeys.setOnLeftClick { finish() }
+        softKeys.setOnLeftBackClick { finish() }
         softKeys.setOnCenterClick { pick(focusedPosition()) }
 
         load()

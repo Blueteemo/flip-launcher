@@ -3,6 +3,7 @@ package com.flipos.launcher.activities
 import com.flipos.launcher.R
 
 import android.os.Bundle
+import android.view.KeyEvent
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -50,6 +51,11 @@ abstract class BaseListActivity : AppCompatActivity() {
         // Short insert/remove/move animations when enabled; no change cross-fade
         // (rows rebind often on refresh and it would flicker). Null = instant.
         listView.itemAnimator = if (prefs.isAnimationsEnabled()) listItemAnimator() else null
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (::softKeys.isInitialized && softKeys.dispatchF21LeftBack(event)) return true
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onResume() {

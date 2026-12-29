@@ -29,7 +29,7 @@ class WallpaperPickerActivity : BaseListActivity() {
         adapter.submit(BuiltInWallpapers.names())
 
         softKeys.setLabels(getString(R.string.softkey_back), null, getString(R.string.wallpaper_picker_more))
-        softKeys.setOnLeftClick { finish() }
+        softKeys.setOnLeftBackClick { finish() }
         softKeys.setOnRightClick { openSystemChooser() }
         focusFirst()
     }

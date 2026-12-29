@@ -2,6 +2,7 @@ package com.flipos.launcher.data
 
 import android.content.Context
 import com.flipos.launcher.R
+import com.flipos.launcher.util.F21HomeKeys
 
 /**
  * Persists the two pieces of user customization this launcher supports:
@@ -70,6 +71,14 @@ class LauncherPrefs(context: Context) {
             setShortcuts(list)
         }
     }
+
+    // ------------------------------------------------------- Hardware profile
+
+    internal fun getKeyProfile(): F21HomeKeys.Profile =
+        F21HomeKeys.Profile.fromKey(prefs.getString(KEY_KEY_PROFILE, null))
+
+    internal fun setKeyProfile(profile: F21HomeKeys.Profile) =
+        prefs.edit().putString(KEY_KEY_PROFILE, profile.key).apply()
 
     // ------------------------------------------------------- Back long-press
 
@@ -273,6 +282,7 @@ class LauncherPrefs(context: Context) {
         private const val PREFS_NAME = "flip_launcher_prefs"
         private const val KEY_HIDDEN = "hidden_apps"
         private const val KEY_SHORTCUTS = "home_shortcuts"
+        private const val KEY_KEY_PROFILE = "hardware_key_profile"
         private const val KEY_BACK_LONGPRESS_APP = "back_longpress_app"
         private const val KEY_ICON_SIZE_PERCENT = "icon_size_percent"
         private const val KEY_RIGHT_KEY_APP = "right_key_app"

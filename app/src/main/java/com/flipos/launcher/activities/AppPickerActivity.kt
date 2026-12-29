@@ -48,7 +48,7 @@ class AppPickerActivity : BaseListActivity() {
             getString(R.string.softkey_select),
             getString(R.string.softkey_activities),
         )
-        softKeys.setOnLeftClick { finish() }
+        softKeys.setOnLeftBackClick { finish() }
         softKeys.setOnCenterClick { pick(focusedPosition()) }
         softKeys.setOnRightClick { openActivities(focusedPosition()) }
 
