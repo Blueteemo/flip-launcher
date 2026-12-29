@@ -99,7 +99,7 @@
     <!-- Launcher Settings -->
     <string name="title_launcher_settings">Launcher Settings</string>
     <string name="opt_launcher_settings">Launcher Settings</string>
-    <string name="settings_icon_size">App Icon Size</string>
+    <string name="settings_icon_size">App Menu Size</string>
     <string name="settings_icon_small">Small</string>
     <string name="settings_icon_medium">Medium</string>
     <string name="settings_icon_large">Large</string>
@@ -112,7 +112,7 @@
     <string name="settings_left_key_notices">Notices (default)</string>
     <string name="settings_left_key_set">Left key will open %1$s</string>
     <string name="settings_left_key_cleared">Left key reset to Notices</string>
-    <string name="settings_icon_size_set">Icon size set to %1$s</string>
+    <string name="settings_icon_size_set">Menu size set to %1$s</string>
     <string name="settings_icon_pack">Icon Pack</string>
     <string name="settings_drawer_view">App Drawer View</string>
     <string name="settings_drawer_view_grid">Grid</string>

@@ -135,7 +135,9 @@ class AppDrawerActivity : AppCompatActivity() {
         }
         // Icon size may have changed in Settings while backgrounded; push it to
         // the grid adapter and recompute page metrics before rebinding.
-        gridAdapter.setIconSizePercent(prefs.getIconSizePercent())
+        val sizePercent = prefs.getIconSizePercent()
+        gridAdapter.setIconSizePercent(sizePercent)
+        listAdapter.setDrawerListScale(sizePercent)
         applyViewMode()
         updatePageSize()
         refresh()

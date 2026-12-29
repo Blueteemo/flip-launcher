@@ -99,7 +99,7 @@
     <!-- Launcher Settings -->
     <string name="title_launcher_settings">桌面设置</string>
     <string name="opt_launcher_settings">桌面设置</string>
-    <string name="settings_icon_size">应用图标大小</string>
+    <string name="settings_icon_size">应用菜单大小</string>
     <string name="settings_icon_small">小</string>
     <string name="settings_icon_medium">中</string>
     <string name="settings_icon_large">大</string>
@@ -112,7 +112,7 @@
     <string name="settings_left_key_notices">通知（默认）</string>
     <string name="settings_left_key_set">左软键将打开 %1$s</string>
     <string name="settings_left_key_cleared">左软键已恢复为通知</string>
-    <string name="settings_icon_size_set">图标大小已设为 %1$s</string>
+    <string name="settings_icon_size_set">菜单大小已设为 %1$s</string>
     <string name="settings_icon_pack">图标包</string>
     <string name="settings_drawer_view">应用菜单布局</string>
     <string name="settings_drawer_view_grid">九宫格</string>

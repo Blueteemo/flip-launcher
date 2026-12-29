@@ -2,6 +2,7 @@ package com.flipos.launcher.ui
 
 import android.content.res.ColorStateList
 import android.graphics.drawable.Drawable
+import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -10,6 +11,8 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.flipos.launcher.R
+import com.flipos.launcher.util.DrawerSizing
+import kotlin.math.roundToInt
 
 /**
  * A single list entry. Can be a normal row (leading icon, title, optional
@@ -61,6 +64,15 @@ class ListRowAdapter(
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private val rows = ArrayList<Row>()
+    private var drawerListSize: DrawerSizing.ListSize? = null
+
+    /** Only the app drawer calls this; settings, notices and pickers keep their original sizes. */
+    internal fun setDrawerListScale(percent: Int) {
+        val size = DrawerSizing.listSize(percent)
+        if (size == drawerListSize) return
+        drawerListSize = size
+        notifyDataSetChanged()
+    }
 
     fun submit(list: List<Row>) {
         submitWithDiff(rows, list) { a, b -> a.id == b.id }
@@ -110,6 +122,13 @@ class ListRowAdapter(
         private val chevron: ImageView = itemView.findViewById(R.id.row_chevron)
 
         fun bind(row: Row) {
+            drawerListSize?.let { size ->
+                val iconPx = (size.iconDp * itemView.resources.displayMetrics.density).roundToInt()
+                if (icon.layoutParams.width != iconPx || icon.layoutParams.height != iconPx) {
+                    icon.layoutParams = icon.layoutParams.apply { width = iconPx; height = iconPx }
+                }
+                title.setTextSize(TypedValue.COMPLEX_UNIT_SP, size.titleSp.toFloat())
+            }
             when {
                 row.icon != null -> {
                     icon.setImageDrawable(row.icon)
