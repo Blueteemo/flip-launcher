@@ -9,7 +9,7 @@ import kotlin.math.abs
 
 /** Centers the painted text rather than its reserved font metrics, without moving the touch target. */
 class SoftKeyLabel @JvmOverloads constructor(
-    context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = androidx.appcompat.R.attr.textViewStyle,
+    context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = android.R.attr.textViewStyle,
 ) : AppCompatTextView(context, attrs, defStyleAttr) {
     private val inkBounds = Rect()
     internal var opticalCenter: Boolean = false
