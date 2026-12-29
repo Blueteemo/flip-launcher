@@ -78,6 +78,14 @@ def check_source():
     require("if (label.isNullOrEmpty() && invisibleActionLabel != null) center.visibility = VISIBLE" in softkeys
             and "center.contentDescription = invisibleActionLabel" in softkeys,
             "Blank center must retain touch and accessibility")
+    require("homeRoot.requestFocus()" in main and "currentFocus != homeRoot" in main
+            and "appMenuButton.getLocationOnScreen(location)" in main,
+            "Home blank-space touch must clear the menu focus without breaking hardware OK")
+    require("listOf(rail, homeClockContent).forEach" in main
+            and "listOf(titleView, grid, pageIndicator).forEach" in drawer
+            and "overridePendingTransition(0, 0)" in main
+            and "overridePendingTransition(0, 0)" in drawer,
+            "F21 drawer transition must animate content only, not the footer/window")
     print(f"Source OK: {len(base)} default + {len(zh)} Simplified Chinese strings; {len(refs)} references; internal Settings and both launcher switch routes unchanged.")
 
 def parsed_xmltree(text):

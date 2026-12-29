@@ -88,6 +88,13 @@ class AppDrawerActivity : AppCompatActivity() {
         softKeys = findViewById(R.id.soft_keys)
         pageIndicator = findViewById(R.id.page_indicator)
         pageIndicator.animateChanges = prefs.isAnimationsEnabled()
+        if (F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()) && prefs.isAnimationsEnabled() && savedInstanceState == null) {
+            // Keep the bottom bar stable: fade only title, grid and page markers.
+            listOf(titleView, grid, pageIndicator).forEach { view ->
+                view.alpha = 0f
+                view.post { view.animate().alpha(1f).setDuration(150L).start() }
+            }
+        }
 
         // The window shows the wallpaper through a translucent overlay (see
         // Theme.FlipLauncher.Drawer); these two would otherwise paint over it
@@ -157,6 +164,14 @@ class AppDrawerActivity : AppCompatActivity() {
         applyViewMode()
         updatePageSize()
         refresh()
+    }
+
+    override fun finish() {
+        super.finish()
+        if (::prefs.isInitialized && F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())) {
+            // Home animates its own content as it resumes; do not fade the footer.
+            overridePendingTransition(0, 0)
+        }
     }
 
     override fun onPause() {

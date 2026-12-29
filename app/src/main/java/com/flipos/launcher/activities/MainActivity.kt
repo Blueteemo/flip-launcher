@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.ImageView
@@ -62,6 +63,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var prefs: LauncherPrefs
     private lateinit var rail: RecyclerView
     private lateinit var appMenuButton: ImageView
+    private lateinit var homeRoot: View
+    private lateinit var homeClockContent: View
+    private var returningFromDrawer = false
     private var appliedF21SoftKeyVisuals: Boolean? = null
     private var wallpaperFrost: WallpaperFrost.Controller? = null
     private lateinit var adapter: HomeRailAdapter
@@ -147,6 +151,8 @@ class MainActivity : AppCompatActivity() {
             theme.applyStyle(R.style.ThemeOverlay_FlipLauncher_NoAnimations, true)
         }
         setContentView(R.layout.activity_main)
+        homeRoot = findViewById(R.id.home_root)
+        homeClockContent = findViewById(R.id.home_clock_content)
 
         clock = findViewById(R.id.clock)
         ampm = findViewById(R.id.ampm)
@@ -244,12 +250,25 @@ class MainActivity : AppCompatActivity() {
         refreshShortcuts()
         refreshLeftKeyLabel()
         refreshRightKeyLabel()
-        appMenuButton.isFocusableInTouchMode = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())
+        val f21 = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())
+        appMenuButton.isFocusableInTouchMode = f21
+        homeRoot.isFocusable = f21
+        homeRoot.isFocusableInTouchMode = f21
         refreshHomeSoftKeyVisuals()
         if (F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())) {
             wallpaperFrost = WallpaperFrost.Controller(findViewById(R.id.home_softkeys), false).also { it.start() }
         }
         focusAppMenu()
+        if (returningFromDrawer) {
+            returningFromDrawer = false
+            if (f21 && prefs.isAnimationsEnabled()) {
+                // Only the home content fades; the soft-key bar never moves or fades.
+                listOf(rail, homeClockContent).forEach { view ->
+                    view.alpha = 0f
+                    view.animate().alpha(1f).setDuration(150L).start()
+                }
+            }
+        }
         NotificationCounts.addListener(notifListener)
         updateNotifSummary()
         maybePromptDefaultLauncher()
@@ -261,6 +280,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        if (::rail.isInitialized && ::homeClockContent.isInitialized) {
+            listOf(rail, homeClockContent).forEach { it.animate().cancel(); it.alpha = 1f }
+        }
         pendingF21HomeKey = null
         resetF21DigitPress()
         wallpaperFrost?.stop()
@@ -364,7 +386,13 @@ class MainActivity : AppCompatActivity() {
         pickLauncher.launch(Intent(this, AppPickerActivity::class.java))
     }
 
-    private fun openAppDrawer() = startActivity(Intent(this, AppDrawerActivity::class.java))
+    private fun openAppDrawer() {
+        val f21 = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())
+        returningFromDrawer = f21
+        startActivity(Intent(this, AppDrawerActivity::class.java))
+        // F21 uses content-only fades. Never animate the entire Activity window.
+        if (f21) overridePendingTransition(0, 0)
+    }
 
     private fun refreshHomeSoftKeyVisuals() {
         val f21 = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())
@@ -483,7 +511,37 @@ class MainActivity : AppCompatActivity() {
         super.onWindowFocusChanged(hasFocus)
     }
 
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && ::appMenuButton.isInitialized &&
+            F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())) {
+            val location = IntArray(2)
+            appMenuButton.getLocationOnScreen(location)
+            val insideMenu = event.rawX >= location[0] && event.rawX < location[0] + appMenuButton.width &&
+                event.rawY >= location[1] && event.rawY < location[1] + appMenuButton.height
+            if (!insideMenu) {
+                // Focus parking is invisible on blank wallpaper; real interactive views
+                // still handle this same touch normally.
+                homeRoot.requestFocus()
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (::homeRoot.isInitialized && currentFocus == homeRoot &&
+            F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()) &&
+            event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    rail.layoutManager?.findViewByPosition(0)?.requestFocus() ?: rail.requestFocus()
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    appMenuButton.requestFocus()
+                    return true
+                }
+            }
+        }
         // Physical F21 digits launch their pinned app at the long-press threshold;
         // only a matched short release dials. Synthetic keys and generic profile
         // retain the upstream dialer path.
@@ -515,7 +573,7 @@ class MainActivity : AppCompatActivity() {
         // Capture OK before Android restores focus from touch mode only when
         // there is no app selected or the menu button owns focus.
         if (action == F21HomeKeys.Action.MENU && pendingF21HomeKey != action &&
-            currentFocus != null && currentFocus != appMenuButton) {
+            currentFocus != null && currentFocus != appMenuButton && currentFocus != homeRoot) {
             return super.dispatchKeyEvent(event)
         }
         when (event.action) {
