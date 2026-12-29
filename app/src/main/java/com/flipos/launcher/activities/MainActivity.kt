@@ -9,10 +9,12 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.ContactsContract
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
@@ -31,6 +33,7 @@ import com.flipos.launcher.data.NotificationCounts
 import com.flipos.launcher.ui.HomeRailAdapter
 import com.flipos.launcher.ui.RailItem
 import com.flipos.launcher.util.BackgroundLoader
+import com.flipos.launcher.util.F21HomeKeys
 import com.flipos.launcher.util.accentColorAlpha
 import com.flipos.launcher.util.launchAppByKey
 import java.text.SimpleDateFormat
@@ -80,6 +83,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Set once a Back long-press has fired, so the matching key-up doesn't also open the drawer. */
     private var backLongPressHandled = false
+    private var pendingF21HomeKey: F21HomeKeys.Action? = null
 
     /** The accent color applied this onCreate, so [onResume] can detect a change and [recreate]. */
     private var appliedAccentColor: LauncherPrefs.AccentColor? = null
@@ -170,6 +174,9 @@ class MainActivity : AppCompatActivity() {
             backgroundTintList = ColorStateList.valueOf(accentColorAlpha(0x4D))
             setOnClickListener { openAppDrawer() }
             setOnLongClickListener { openOptions(); true }
+            // On F21, keep the menu focus available after touch use so the first
+            // physical OK does not merely focus the first shortcut.
+            if (F21HomeKeys.isF21(Build.MODEL)) isFocusableInTouchMode = true
             // Left jumps straight to the first pinned shortcut. The soft keys
             // either side of this button aren't keyboard-focusable, so without
             // this, default focus search would still wander into the rail on
@@ -239,6 +246,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        pendingF21HomeKey = null
         super.onPause()
         unregisterReceiver(timeReceiver)
         unregisterReceiver(packageReceiver)
@@ -409,6 +417,44 @@ class MainActivity : AppCompatActivity() {
     private fun openNotifications() = startActivity(Intent(this, NoticesActivity::class.java))
 
     // ----------------------------------------------------------- Key handling
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val action = F21HomeKeys.action(Build.MODEL, event.keyCode, event.scanCode)
+            ?: return super.dispatchKeyEvent(event)
+        // A focused rail shortcut keeps its normal D-pad/OK click semantics.
+        // Capture OK before Android restores focus from touch mode only when
+        // there is no app selected or the menu button owns focus.
+        if (action == F21HomeKeys.Action.MENU && pendingF21HomeKey != action &&
+            currentFocus != null && currentFocus != appMenuButton) {
+            return super.dispatchKeyEvent(event)
+        }
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                if (event.repeatCount == 0) pendingF21HomeKey = action
+                return true
+            }
+            KeyEvent.ACTION_UP -> {
+                val matched = pendingF21HomeKey == action
+                pendingF21HomeKey = null
+                if (matched && !event.isCanceled) {
+                    val longPress = event.eventTime - event.downTime >=
+                        ViewConfiguration.getLongPressTimeout().toLong()
+                    when (action) {
+                        F21HomeKeys.Action.LEFT -> openLeftKeyApp()
+                        F21HomeKeys.Action.RIGHT -> {
+                            if (longPress && prefs.getBackLongPressApp() != null) launchBackLongPressApp()
+                            else openRightKeyApp()
+                        }
+                        F21HomeKeys.Action.MENU -> {
+                            if (longPress) openOptions() else openAppDrawer()
+                        }
+                    }
+                }
+                return true
+            }
+            else -> return super.dispatchKeyEvent(event)
+        }
+    }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         when (keyCode) {
