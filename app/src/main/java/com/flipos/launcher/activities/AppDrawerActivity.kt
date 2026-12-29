@@ -5,6 +5,7 @@ import com.flipos.launcher.R
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
@@ -25,6 +26,8 @@ import com.flipos.launcher.ui.ListRowAdapter
 import com.flipos.launcher.ui.PageIndicatorView
 import com.flipos.launcher.ui.Row
 import com.flipos.launcher.ui.SoftKeyBar
+import com.flipos.launcher.ui.WallpaperFrost
+import com.flipos.launcher.util.F21HomeKeys
 import com.flipos.launcher.util.BackgroundLoader
 import com.flipos.launcher.util.launchAppByKey
 import kotlin.math.ceil
@@ -54,6 +57,7 @@ class AppDrawerActivity : AppCompatActivity() {
     private lateinit var gridAdapter: AppGridAdapter
     private lateinit var listAdapter: ListRowAdapter
     private lateinit var softKeys: SoftKeyBar
+    private var wallpaperFrost: WallpaperFrost.Controller? = null
     private lateinit var pageIndicator: PageIndicatorView
 
     private var allApps: List<AppInfo> = emptyList()
@@ -135,12 +139,21 @@ class AppDrawerActivity : AppCompatActivity() {
         }
         // Icon size may have changed in Settings while backgrounded; push it to
         // the grid adapter and recompute page metrics before rebinding.
+        if (F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())) {
+            wallpaperFrost = WallpaperFrost.Controller(softKeys, true).also { it.start() }
+        }
         val sizePercent = prefs.getIconSizePercent()
         gridAdapter.setIconSizePercent(sizePercent)
         listAdapter.setDrawerListScale(sizePercent)
         applyViewMode()
         updatePageSize()
         refresh()
+    }
+
+    override fun onPause() {
+        wallpaperFrost?.stop()
+        wallpaperFrost = null
+        super.onPause()
     }
 
     override fun onDestroy() {

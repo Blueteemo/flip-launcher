@@ -138,6 +138,8 @@
 
     <!-- Wallpaper picker -->
     <string name="title_wallpaper_picker">Choose Wallpaper</string>
+    <string name="wallpaper_picker_local">Choose a local image (frosted bar)</string>
+    <string name="wallpaper_picker_system">System wallpaper picker</string>
     <string name="wallpaper_picker_more">More…</string>
     <string name="wallpaper_set_toast">Wallpaper set</string>
     <string name="wallpaper_set_failed">Couldn\'t set wallpaper</string>

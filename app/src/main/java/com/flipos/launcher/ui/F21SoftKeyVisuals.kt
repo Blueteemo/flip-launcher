@@ -1,5 +1,6 @@
 package com.flipos.launcher.ui
 
+import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -22,6 +23,8 @@ internal object F21SoftKeyVisuals {
             else if (position == Position.CENTER) R.dimen.f21_softkey_center_text
             else R.dimen.f21_softkey_text
         view.setTextSize(TypedValue.COMPLEX_UNIT_PX, r.getDimension(size))
+        if (position == Position.CENTER) view.setTypeface(Typeface.SANS_SERIF,
+            if (enabled) Typeface.NORMAL else Typeface.BOLD)
         (view as? SoftKeyLabel)?.opticalCenter = enabled
         view.gravity = when (position) {
             Position.LEFT -> Gravity.START or Gravity.CENTER_VERTICAL

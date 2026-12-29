@@ -138,6 +138,8 @@
 
     <!-- Wallpaper picker -->
     <string name="title_wallpaper_picker">选择壁纸</string>
+    <string name="wallpaper_picker_local">选择本地图片（磨砂底栏）</string>
+    <string name="wallpaper_picker_system">系统壁纸设置</string>
     <string name="wallpaper_picker_more">更多…</string>
     <string name="wallpaper_set_toast">壁纸已设置</string>
     <string name="wallpaper_set_failed">无法设置壁纸</string>

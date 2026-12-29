@@ -31,6 +31,7 @@ import com.flipos.launcher.data.LauncherPrefs
 import com.flipos.launcher.data.NotificationCounts
 import com.flipos.launcher.ui.HomeRailAdapter
 import com.flipos.launcher.ui.F21SoftKeyVisuals
+import com.flipos.launcher.ui.WallpaperFrost
 import com.flipos.launcher.ui.RailItem
 import com.flipos.launcher.util.BackgroundLoader
 import com.flipos.launcher.util.F21HomeKeys
@@ -60,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rail: RecyclerView
     private lateinit var appMenuButton: ImageView
     private var appliedF21SoftKeyVisuals: Boolean? = null
+    private var wallpaperFrost: WallpaperFrost.Controller? = null
     private lateinit var adapter: HomeRailAdapter
     private lateinit var clock: TextView
     private lateinit var ampm: TextView
@@ -240,6 +242,9 @@ class MainActivity : AppCompatActivity() {
         refreshRightKeyLabel()
         appMenuButton.isFocusableInTouchMode = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())
         refreshHomeSoftKeyVisuals()
+        if (F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())) {
+            wallpaperFrost = WallpaperFrost.Controller(findViewById(R.id.home_softkeys), false).also { it.start() }
+        }
         focusAppMenu()
         NotificationCounts.addListener(notifListener)
         updateNotifSummary()
@@ -254,6 +259,8 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         pendingF21HomeKey = null
         f21DigitPress.reset()
+        wallpaperFrost?.stop()
+        wallpaperFrost = null
         super.onPause()
         unregisterReceiver(timeReceiver)
         unregisterReceiver(packageReceiver)
