@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.flipos.launcher.R
 import com.flipos.launcher.data.AppInfo
 import com.flipos.launcher.data.NotificationDotColor
+import com.flipos.launcher.util.DrawerSizing
 
 /** Grid of apps used by the app drawer. Icons only — [onFocusChanged] lets the
  * screen mirror the focused app's name in its title bar in place of labels. */
@@ -70,7 +71,7 @@ class AppGridAdapter(
 
     override fun getItemCount() = items.size
 
-    override fun onBindViewHolder(holder: VH, position: Int) = holder.bind(items[position])
+    override fun onBindViewHolder(holder: VH, position: Int) = holder.bind(items[position], position)
 
     inner class VH(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val icon: ImageView = itemView.findViewById(R.id.icon)
@@ -79,7 +80,22 @@ class AppGridAdapter(
             itemView.findViewById<View>(R.id.icon_frame).background = it
         }
 
-        fun bind(app: AppInfo) {
+        fun bind(app: AppInfo, position: Int) {
+            // Keep the measured page rows evenly spaced at every icon size.
+            // RecyclerView row height includes margins; the item view's own
+            // height does not. Divide using integer boundaries so no rounding
+            // remainder collects as a blank band below the last full row.
+            val rowHeight = DrawerSizing.gridRowHeight(gridHeightPx, rows, position / columns)
+            val lp = itemView.layoutParams as? ViewGroup.MarginLayoutParams
+            if (lp != null) {
+                val height = if (rowHeight > 0)
+                    (rowHeight - lp.topMargin - lp.bottomMargin).coerceAtLeast(1)
+                else ViewGroup.LayoutParams.WRAP_CONTENT
+                if (lp.height != height) {
+                    lp.height = height
+                    itemView.layoutParams = lp
+                }
+            }
             highlight.setColor(NotificationDotColor.forIcon(app.key, app.icon))
             val density = Resources.getSystem().displayMetrics.density
             // Before the grid's first layout pass, gridWidthPx/gridHeightPx are

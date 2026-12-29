@@ -9,4 +9,11 @@ internal object DrawerSizing {
         percent >= 120 -> ListSize(56, 20)
         else -> ListSize(48, 18)
     }
+    /** Pixel-exact slot heights, independent of the icon size. */
+    fun gridRowHeight(contentHeightPx: Int, rows: Int, row: Int): Int {
+        if (contentHeightPx <= 0 || rows <= 0 || row !in 0 until rows) return 0
+        val top = contentHeightPx.toLong() * row / rows
+        val bottom = contentHeightPx.toLong() * (row + 1) / rows
+        return (bottom - top).toInt()
+    }
 }
