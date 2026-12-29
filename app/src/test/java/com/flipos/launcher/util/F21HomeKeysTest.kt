@@ -80,6 +80,35 @@ class F21HomeKeysTest {
             press.up(KeyEvent.KEYCODE_6, false, 1000L, 500L) { null })
     }
 
+    @Test fun digitTimeoutLaunchesBeforeReleaseExactlyOnce() {
+        val press = F21DigitPress()
+        val key = KeyEvent.KEYCODE_3
+        val shortcut: (Int) -> String? = { if (it == 2) "files" else null }
+        assertTrue(press.down(key, 0))
+        assertFalse(press.down(key, 1))
+        assertEquals(F21DigitPress.Result.Launch("files"), press.timeout(key, shortcut))
+        assertFalse(press.isPending(key))
+        assertNull(press.timeout(key, shortcut))
+        assertFalse(press.down(key, 2))
+        assertNull(press.up(key, false, 700L, 500L, shortcut))
+    }
+
+    @Test fun digitTimeoutSkipsUnassignedStaleAndCanceledPresses() {
+        val press = F21DigitPress()
+        val key = KeyEvent.KEYCODE_3
+        assertTrue(press.down(key, 0))
+        assertNull(press.timeout(KeyEvent.KEYCODE_2) { "wrong" })
+        assertNull(press.timeout(key) { null })
+        assertEquals(F21DigitPress.Result.Dial("3"),
+            press.up(key, false, 800L, 500L) { null })
+        press.down(key, 0)
+        press.up(key, true, 100L, 500L) { "files" }
+        assertNull(press.timeout(key) { "files" })
+        press.down(key, 0)
+        press.reset()
+        assertNull(press.timeout(key) { "files" })
+    }
+
     @Test fun digitReleaseIgnoresCanceledRepeatedAndUnmatchedEvents() {
         val press = F21DigitPress()
         val key = KeyEvent.KEYCODE_1

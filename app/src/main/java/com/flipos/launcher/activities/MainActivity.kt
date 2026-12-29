@@ -11,6 +11,8 @@ import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.ContactsContract
 import android.view.KeyEvent
 import android.view.View
@@ -90,6 +92,8 @@ class MainActivity : AppCompatActivity() {
     private var backLongPressHandled = false
     private var pendingF21HomeKey: F21HomeKeys.Action? = null
     private val f21DigitPress = F21DigitPress()
+    private val f21DigitHandler = Handler(Looper.getMainLooper())
+    private var f21DigitTimeout: Runnable? = null
 
     /** The accent color applied this onCreate, so [onResume] can detect a change and [recreate]. */
     private var appliedAccentColor: LauncherPrefs.AccentColor? = null
@@ -258,7 +262,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         pendingF21HomeKey = null
-        f21DigitPress.reset()
+        resetF21DigitPress()
         wallpaperFrost?.stop()
         wallpaperFrost = null
         super.onPause()
@@ -275,6 +279,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        resetF21DigitPress()
         loader.cancel()
         super.onDestroy()
     }
@@ -446,23 +451,53 @@ class MainActivity : AppCompatActivity() {
 
     // ----------------------------------------------------------- Key handling
 
+    private fun cancelF21DigitTimeout() {
+        f21DigitTimeout?.let { f21DigitHandler.removeCallbacks(it) }
+        f21DigitTimeout = null
+    }
+
+    private fun resetF21DigitPress() {
+        cancelF21DigitTimeout()
+        f21DigitPress.reset()
+    }
+
+    private fun scheduleF21DigitTimeout(keyCode: Int, downTime: Long) {
+        cancelF21DigitTimeout()
+        val deadline = downTime + ViewConfiguration.getLongPressTimeout().toLong()
+        val task = Runnable {
+            f21DigitTimeout = null
+            if (hasWindowFocus() && F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())) {
+                f21DigitPress.timeout(keyCode, adapter::shortcutKeyAt)?.let {
+                    launchAppByKey(it.appKey)
+                }
+            } else {
+                f21DigitPress.reset()
+            }
+        }
+        f21DigitTimeout = task
+        f21DigitHandler.postAtTime(task, deadline)
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
-        if (!hasFocus) f21DigitPress.reset()
+        if (!hasFocus) resetF21DigitPress()
         super.onWindowFocusChanged(hasFocus)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // Do not move focus into the dialer or another app until the entire
-        // physical digit press is consumed. Synthetic keys and generic profile
+        // Physical F21 digits launch their pinned app at the long-press threshold;
+        // only a matched short release dials. Synthetic keys and generic profile
         // retain the upstream dialer path.
         if (event.keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 &&
             event.scanCode != 0 && F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())) {
             when (event.action) {
                 KeyEvent.ACTION_DOWN -> {
-                    f21DigitPress.down(event.keyCode, event.repeatCount)
+                    if (f21DigitPress.down(event.keyCode, event.repeatCount)) {
+                        scheduleF21DigitTimeout(event.keyCode, event.downTime)
+                    }
                     return true
                 }
                 KeyEvent.ACTION_UP -> {
+                    if (f21DigitPress.isPending(event.keyCode)) cancelF21DigitTimeout()
                     when (val result = f21DigitPress.up(event.keyCode, event.isCanceled,
                         event.eventTime - event.downTime, ViewConfiguration.getLongPressTimeout().toLong(),
                         adapter::shortcutKeyAt)) {

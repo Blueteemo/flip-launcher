@@ -70,8 +70,8 @@ internal class F21LeftSoftPress {
     }
 }
 
-/** A digit is dispatched only on the matched, uncanceled release.
- * Keep a long-press target tied to the actual rail order supplied at release.
+/** Launch pinned shortcuts at the long-press threshold; short releases dial.
+ * A successful timeout consumes the press, so repeats and release cannot launch twice.
  */
 internal class F21DigitPress {
     sealed interface Result {
@@ -83,10 +83,19 @@ internal class F21DigitPress {
 
     fun reset() { pendingKeyCode = null }
 
-    fun down(keyCode: Int, repeatCount: Int) {
-        if (keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 && repeatCount == 0) {
-            pendingKeyCode = keyCode
-        }
+    fun down(keyCode: Int, repeatCount: Int): Boolean {
+        if (keyCode !in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 || repeatCount != 0) return false
+        pendingKeyCode = keyCode
+        return true
+    }
+
+    fun isPending(keyCode: Int): Boolean = pendingKeyCode == keyCode
+
+    fun timeout(keyCode: Int, shortcutAt: (Int) -> String?): Result.Launch? {
+        if (!isPending(keyCode)) return null
+        val app = shortcutAt(keyCode - KeyEvent.KEYCODE_1) ?: return null
+        pendingKeyCode = null
+        return Result.Launch(app)
     }
 
     fun up(keyCode: Int, canceled: Boolean, heldMillis: Long, longPressMillis: Long,
