@@ -123,8 +123,12 @@ try:
     x,y=(a+c)//2,(b+d)//2
     shell("input","swipe",str(x),str(y),str(x),str(y),"800");wait_panel()
     zh=dump("32-zh-settings-full")
+    shell("input","keyevent","20");wait_panel()
+    dump("32-zh-settings-focus")
     tap(node(zh,label="外观"));wait_panel()
     dump("33-zh-appearance")
+    shell("input","keyevent","20");wait_panel()
+    dump("33-zh-appearance-focus")
     shell("input","keyevent","4");wait_panel()
     zh=dump("34-zh-settings-return")
     # Other subpages validated in English; these screenshots focus the exact
