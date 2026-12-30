@@ -573,6 +573,15 @@ internal class AppDrawerScreen(
         pendingAttach = null
     }
 
+    private fun requestItemFocus(item: View) {
+        // A retained Home Activity may remain in touch mode after opening
+        // the drawer. In that mode normal focusable rows decline requestFocus;
+        // the logical title advances but the focused-state outline is absent.
+        // Only the embedded drawer opts its own rows into touch-mode focus.
+        if (embedded != null) item.isFocusableInTouchMode = true
+        item.requestFocus()
+    }
+
     private fun focusItemAt(target: Int) {
         val lm = grid.layoutManager ?: return
         clearPendingAttach()
@@ -583,7 +592,7 @@ internal class AppDrawerScreen(
             titleView.text = it.label
         }
         lm.findViewByPosition(target)?.let {
-            it.requestFocus()
+            requestItemFocus(it)
             return
         }
         val generation = bindingGeneration
@@ -591,7 +600,7 @@ internal class AppDrawerScreen(
             override fun onChildViewAttachedToWindow(view: View) {
                 if (generation != bindingGeneration || grid.getChildAdapterPosition(view) != target) return
                 clearPendingAttach()
-                view.requestFocus()
+                requestItemFocus(view)
             }
             override fun onChildViewDetachedFromWindow(view: View) = Unit
         }

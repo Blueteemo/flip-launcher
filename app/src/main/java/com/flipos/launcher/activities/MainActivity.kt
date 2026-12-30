@@ -213,7 +213,7 @@ class MainActivity : AppCompatActivity() {
                 statusInsetTop = status.top
                 statusInsetRight = status.right
                 applyPanelInsets(homeRoot)
-                panel?.let { applyPanelInsets(it.view) }
+                panel?.applyInsets(statusInsetLeft, statusInsetTop, statusInsetRight)
                 insets
             }
             ViewCompat.requestApplyInsets(panelHost)
@@ -854,7 +854,7 @@ class MainActivity : AppCompatActivity() {
         homeFooter.visibility = View.INVISIBLE
         try {
             val root = screen.create(saved)
-            applyPanelInsets(root)
+            screen.applyInsets(statusInsetLeft, statusInsetTop, statusInsetRight)
             panelHost.addView(root, FrameLayout.LayoutParams(-1, -1))
             resumePanel()
         } catch (failure: Exception) {

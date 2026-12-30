@@ -30,6 +30,8 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -94,7 +96,23 @@ internal class ControlCenterScreen(
     private val requestBluetooth: (String) -> Unit,
     private val dismiss: () -> Unit,
 ) : ContextWrapper(activity), LauncherPanel {
-    override val view: View get() = root
+    override val view: View get() = embeddedRoot ?: root
+    private var embeddedRoot: FrameLayout? = null
+    private var frostLayer: View? = null
+
+    override fun applyInsets(left: Int, top: Int, right: Int) {
+        // The static frost layer covers the whole window, including status
+        // area; only actual controls are inset, never the background layer.
+        root.setPadding(left, top, right, 0)
+    }
+
+    private fun animateFrost(target: Float, duration: Long) {
+        frostLayer?.let { layer ->
+            layer.animate().cancel()
+            layer.animate().alpha(target).setDuration(duration)
+                .setInterpolator(DecelerateInterpolator(1.5f)).start()
+        }
+    }
     private val window get() = activity.window
     private var destroyed = false
     private var dismissed = false
@@ -180,8 +198,24 @@ internal class ControlCenterScreen(
             clipChildren = false
             clipToPadding = false
         }
-        if (embedded != null) root.isClickable = true
-        else ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+        if (embedded != null) {
+            root.isClickable = true
+            // F21's compositor flashed white at the instant a full-screen
+            // cached backdrop's Paint alpha changed to zero. Keep the drawable
+            // itself immutable and animate only a separate background View.
+            embeddedRoot = FrameLayout(this).apply {
+                clipChildren = false
+                clipToPadding = false
+                val layer = View(this@ControlCenterScreen).apply {
+                    isFocusable = false
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    alpha = if (prefs.isAnimationsEnabled() && savedInstanceState == null) 0f else 1f
+                }
+                frostLayer = layer
+                addView(layer, FrameLayout.LayoutParams(-1, -1))
+                addView(root, FrameLayout.LayoutParams(-1, -1))
+            }
+        } else ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val status = insets.getInsets(WindowInsetsCompat.Type.statusBars())
             view.setPadding(status.left, status.top, status.right, 0)
             insets
@@ -254,27 +288,24 @@ internal class ControlCenterScreen(
         setTile(3, R.string.cc_settings)
         setTile(5, R.string.cc_open)
         root.post { focusViews[0].requestFocus() }
-        frost = WallpaperFrost.Controller(root, true, fullPanel = true)
+        frost = WallpaperFrost.Controller(frostLayer ?: root, true, fullPanel = true)
         if (F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()) &&
             prefs.isAnimationsEnabled() && savedInstanceState == null) {
             DrawerMotion.prepare(motionContent, DrawerMotion.PANEL_STYLE)
-            if (embedded != null) {
-                motionContent.alpha = 0f
-                frost?.setOpacity(0f)
-            }
+            if (embedded != null) motionContent.alpha = 0f
             motionContent.doOnPreDraw {
                 motionContent.postOnAnimation {
                     if (!closing && active && !isDestroyed && !isFinishing) {
                         if (embedded != null) {
                             embedded.enter()
-                            frost?.animateOpacity(1f, DrawerMotion.DURATION_MS)
+                            animateFrost(1f, DrawerMotion.DURATION_MS)
                         }
                         DrawerMotion.enter(motionContent)
                     }
                 }
             }
         } else embedded?.enter()
-        return root
+        return view
     }
 
     override fun resume() {
@@ -295,8 +326,8 @@ internal class ControlCenterScreen(
         } else if (::motionContent.isInitialized) {
             DrawerMotion.reset(motionContent)
             if (embedded != null) {
-                frost?.cancelOpacityAnimation()
-                frost?.setOpacity(1f)
+                frostLayer?.animate()?.cancel()
+                frostLayer?.alpha = 1f
                 embedded.enter()
             }
         }
@@ -319,7 +350,7 @@ internal class ControlCenterScreen(
             handler.removeCallbacks(ticker)
             embedded?.exit()
             if (embedded != null) {
-                frost?.animateOpacity(0f, DrawerMotion.EXIT_MS)
+                animateFrost(0f, DrawerMotion.EXIT_MS)
                 DrawerMotion.exitOverlay(motionContent, DrawerMotion.PANEL_STYLE, ::finishNow)
             } else DrawerMotion.exit(motionContent, DrawerMotion.PANEL_STYLE, ::finishNow)
         } else finishNow()
@@ -338,7 +369,7 @@ internal class ControlCenterScreen(
         destroyed = true
         statusLoader.cancel()
         if (::motionContent.isInitialized) motionContent.animate().cancel()
-        frost?.cancelOpacityAnimation()
+        frostLayer?.animate()?.cancel()
     }
 
     private data class Tile(val view: LinearLayout, val name: TextView, val state: TextView, val icon: ImageView) {

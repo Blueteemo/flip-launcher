@@ -127,7 +127,11 @@ def check_source():
             and "DrawerMotion.exitOverlay(motionContent" in control
             and "withEndAction { detach() }" in motion
             and "root.addView(footer" in control
-            and "frost?.animateOpacity" in control
+            and "animateFrost(0f, DrawerMotion.EXIT_MS)" in control
+            and "WallpaperFrost.Controller(frostLayer ?: root" in control
+            and "addView(layer, FrameLayout.LayoutParams(-1, -1))" in control
+            and "if (embedded != null) item.isFocusableInTouchMode = true" in drawer
+            and "requestItemFocus(view)" in drawer
             and "AppDrawerActivity::class.java" in main
             and "ControlCenterActivity::class.java" in main,
             "Home overlay must use existing panel logic, same-window detach, fixed bars and legacy fallback")
