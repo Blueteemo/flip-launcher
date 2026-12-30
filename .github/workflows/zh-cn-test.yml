@@ -2,7 +2,7 @@ name: Simplified Chinese launcher test
 
 on:
   push:
-    branches: [feature/zh-cn-hide-settings, feature/f21-control-center, feature/f21-home-overlay-prototype]
+    branches: [feature/zh-cn-hide-settings, feature/f21-control-center, feature/f21-home-overlay-prototype, feature/f21-overlay-visual-fixes]
   workflow_dispatch:
 
 permissions:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/feature/zh-cn-hide-settings' || github.ref == 'refs/heads/feature/f21-control-center' || github.ref == 'refs/heads/feature/f21-home-overlay-prototype'
+    if: github.ref == 'refs/heads/feature/zh-cn-hide-settings' || github.ref == 'refs/heads/feature/f21-control-center' || github.ref == 'refs/heads/feature/f21-home-overlay-prototype' || github.ref == 'refs/heads/feature/f21-overlay-visual-fixes'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -48,23 +48,16 @@ jobs:
           if-no-files-found: error
 
   overlay-emulator:
-    if: github.ref == 'refs/heads/feature/f21-home-overlay-prototype'
-    # Isolated retry of the already compiled prototype. Source guard ensures
-    # the smoke never tests a stale app binary when production source changes.
+    if: github.ref == 'refs/heads/feature/f21-overlay-visual-fixes'
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Verify source matches compiled prototype
-        run: |
-          git fetch --depth=1 origin 5209d8c61e302bccf31a6ef2be8fb0147c8d5edc
-          git diff --exit-code 5209d8c61e302bccf31a6ef2be8fb0147c8d5edc HEAD -- app gradle gradlew gradle.properties settings.gradle.kts
       - uses: actions/download-artifact@v4
         with:
           name: FlipLauncher-zhCN-test
           path: dist
-          github-token: ${{ github.token }}
-          run-id: 52754341058
       - name: Provision isolated Android 11 emulator
         shell: bash
         run: |
