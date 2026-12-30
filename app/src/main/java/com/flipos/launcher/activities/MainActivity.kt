@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.drawable.TransitionDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -34,6 +35,7 @@ import com.flipos.launcher.data.AppRepository
 import com.flipos.launcher.data.LauncherPrefs
 import com.flipos.launcher.data.NotificationCounts
 import com.flipos.launcher.ui.HomeRailAdapter
+import com.flipos.launcher.ui.DrawerMotion
 import com.flipos.launcher.ui.F21SoftKeyVisuals
 import com.flipos.launcher.ui.WallpaperFrost
 import com.flipos.launcher.ui.RailItem
@@ -68,6 +70,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var homeRoot: View
     private lateinit var homeClockContent: View
     private var returningFromDrawer = false
+    private var homeBackgroundTransition: TransitionDrawable? = null
     private data class HomeDataStamp(val generation: Long, val shortcuts: List<String>,
         val left: String, val right: String)
     private var homeDataStamp: HomeDataStamp? = null
@@ -284,11 +287,18 @@ class MainActivity : AppCompatActivity() {
         if (returningFromDrawer) {
             returningFromDrawer = false
             if (f21 && prefs.isAnimationsEnabled()) {
-                // Only the home content fades; the soft-key bar never moves or fades.
+                // Reverse the menu's direction while wallpaper shading returns
+                // from drawer to home. Start together; footer/status icons stay fixed.
+                homeBackgroundTransition = DrawerMotion.background(this, toDrawer = false).also {
+                    window.setBackgroundDrawable(it)
+                    it.startTransition(DrawerMotion.DURATION_MS.toInt())
+                }
                 listOf(rail, homeClockContent).forEach { view ->
-                    // Do not reveal an empty wallpaper frame on return.
-                    view.alpha = 0.85f
-                    view.animate().alpha(1f).setDuration(90L).setInterpolator(DecelerateInterpolator(1.7f)).start()
+                    view.alpha = DrawerMotion.ENTRY_ALPHA
+                    view.translationY = -DrawerMotion.offset(this)
+                    view.animate().alpha(1f).translationY(0f)
+                        .setDuration(DrawerMotion.DURATION_MS)
+                        .setInterpolator(DecelerateInterpolator(1.7f)).start()
                 }
             }
         }
@@ -309,7 +319,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         if (::rail.isInitialized && ::homeClockContent.isInitialized) {
-            listOf(rail, homeClockContent).forEach { it.animate().cancel(); it.alpha = 1f }
+            listOf(rail, homeClockContent).forEach { it.animate().cancel(); it.alpha = 1f; it.translationY = 0f }
+        }
+        if (homeBackgroundTransition != null) {
+            window.setBackgroundDrawableResource(R.drawable.bg_home_scrim)
+            homeBackgroundTransition = null
         }
         pendingF21HomeKey = null
         resetF21DigitPress()

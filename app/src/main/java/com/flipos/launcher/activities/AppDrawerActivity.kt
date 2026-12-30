@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.IntentFilter
 import android.graphics.Color
+import android.graphics.drawable.TransitionDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -29,6 +30,7 @@ import com.flipos.launcher.data.LauncherPrefs
 import com.flipos.launcher.data.NotificationCounts
 import com.flipos.launcher.data.NotificationDotColor
 import com.flipos.launcher.ui.AppGridAdapter
+import com.flipos.launcher.ui.DrawerMotion
 import com.flipos.launcher.ui.ListRowAdapter
 import com.flipos.launcher.ui.PageIndicatorView
 import com.flipos.launcher.ui.Row
@@ -77,6 +79,7 @@ class AppDrawerActivity : AppCompatActivity() {
     private var boundOnce = false
     private var inputReady = false
     private var animateEntry = false
+    private var backgroundTransition: TransitionDrawable? = null
     private var focusTarget = 0
     private var bindingGeneration = 0
     private var pendingAttach: RecyclerView.OnChildAttachStateChangeListener? = null
@@ -124,10 +127,17 @@ class AppDrawerActivity : AppCompatActivity() {
         animateEntry = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()) &&
             prefs.isAnimationsEnabled() && savedInstanceState == null
         if (animateEntry) {
-            // Immediate feedback: title is already legible; an available
-            // warm catalog binds before the first layout, not after a blank fade.
-            // The fixed bottom bar is never part of the animation.
-            listOf(titleView, grid, pageIndicator).forEach { it.alpha = 0.82f }
+            // The same wallpaper starts at Home's scrim, then darkens smoothly
+            // while measured content moves a few dp upward. No whole-window
+            // animation, no zero-alpha frame, no moving footer/status icons.
+            backgroundTransition = DrawerMotion.background(this, toDrawer = true).also {
+                window.setBackgroundDrawable(it)
+            }
+            pageIndicator.animateChanges = false
+            listOf(titleView, grid, pageIndicator).forEach {
+                it.alpha = DrawerMotion.ENTRY_ALPHA
+                it.translationY = DrawerMotion.offset(this)
+            }
         }
 
         // The window shows the wallpaper through a translucent overlay (see
@@ -409,8 +419,12 @@ class AppDrawerActivity : AppCompatActivity() {
                 inputReady = true
                 if (animateEntry) {
                     animateEntry = false
+                    backgroundTransition?.startTransition(DrawerMotion.DURATION_MS.toInt())
+                    pageIndicator.animateChanges = prefs.isAnimationsEnabled()
                     listOf(titleView, grid, pageIndicator).forEach { view ->
-                        view.animate().alpha(1f).setDuration(90L).setInterpolator(DecelerateInterpolator(1.7f)).start()
+                        view.animate().alpha(1f).translationY(0f)
+                            .setDuration(DrawerMotion.DURATION_MS)
+                            .setInterpolator(DecelerateInterpolator(1.7f)).start()
                     }
                 }
             }
