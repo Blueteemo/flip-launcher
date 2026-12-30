@@ -230,4 +230,6 @@
     <string name="cc_allow_torch">Allow camera access to control the flashlight. No image is captured.</string>
     <string name="cc_manual_brightness">Manual brightness enabled</string>
     <string name="cc_profile_default">Profile default</string>
+    <string name="softkey_confirm">Confirm</string>
+    <string name="softkey_enable">Enable</string>
 </resources>

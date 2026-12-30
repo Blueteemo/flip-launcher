@@ -43,6 +43,8 @@ class SoftKeyBar @JvmOverloads constructor(
     private var originalRightAction: (() -> Unit)? = null
     private var wallpaperBacked = false
     private var centerPlain = false
+    private var hideF21CenterLabel = false
+    private var centerActionDescription: String? = null
     private var appliedF21Visuals: Boolean? = null
 
     init {
@@ -76,6 +78,26 @@ class SoftKeyBar @JvmOverloads constructor(
         centerPlain = true
         appliedF21Visuals = null
         refreshKeyProfile()
+    }
+
+    /** Use the same measured center zone, but hide its redundant label on F21.
+     * Keeping text in the layout retains hit area and explicit accessibility. */
+    internal fun setCenterActionLabel(label: String?, hideOnF21: Boolean) {
+        val originalWidth = (center.paint.measureText(center.text.toString()) +
+            center.paddingStart + center.paddingEnd).toInt()
+        if (label != null) center.minimumWidth = maxOf(center.minimumWidth, originalWidth)
+        bind(center, label)
+        hideF21CenterLabel = hideOnF21
+        centerActionDescription = label
+        center.contentDescription = label
+        appliedF21Visuals = null
+        refreshKeyProfile()
+    }
+
+    internal fun configureOrdinarySelection(actionLabel: String) {
+        if (center.text.toString() == context.getString(R.string.softkey_select)) {
+            setCenterActionLabel(actionLabel, hideOnF21 = true)
+        }
     }
 
     /** The drawer keeps wallpaper behind its controls; generic mode remains transparent. */
@@ -142,7 +164,10 @@ class SoftKeyBar @JvmOverloads constructor(
         left.setTextColor(sideColor)
         right.setTextColor(sideColor)
         center.setBackgroundResource(if (f21 || centerPlain) 0 else R.drawable.softkey_center_bg)
-        center.setTextColor(ContextCompat.getColor(context,
+        if (f21 && hideF21CenterLabel) {
+            center.setTextColor(android.graphics.Color.TRANSPARENT)
+            center.contentDescription = centerActionDescription
+        } else center.setTextColor(ContextCompat.getColor(context,
             if (f21 || centerPlain) R.color.kai_text else R.color.kai_on_accent))
     }
 

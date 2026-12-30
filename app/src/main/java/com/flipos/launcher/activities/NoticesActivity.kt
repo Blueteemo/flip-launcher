@@ -121,6 +121,12 @@ private class NoticesContent(
 
     private fun refresh() {
         val items = NotificationStore.items
+        val granted = isNotificationAccessGranted()
+        softKeys.setCenterActionLabel(when {
+            !granted -> getString(R.string.softkey_enable)
+            items.isNotEmpty() -> getString(R.string.softkey_open)
+            else -> null
+        }, hideOnF21 = granted && items.isNotEmpty())
         titleView.text = getString(R.string.title_notices, items.size)
         adapter.submit(items)
         if (items.isEmpty()) {

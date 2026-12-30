@@ -230,4 +230,6 @@
     <string name="cc_allow_torch">授权相机权限才能控制手电筒，不会拍摄图像</string>
     <string name="cc_manual_brightness">已切换为手动亮度</string>
     <string name="cc_profile_default">恢复机型默认</string>
+    <string name="softkey_confirm">确定</string>
+    <string name="softkey_enable">开启</string>
 </resources>

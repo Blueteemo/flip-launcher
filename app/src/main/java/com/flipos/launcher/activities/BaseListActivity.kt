@@ -127,6 +127,10 @@ abstract class BaseListActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         settingsFrost?.start()
+        if (this !is NoticesActivity) {
+            softKeys.configureOrdinarySelection(getString(
+                if (this is SettingsActivity) R.string.softkey_open else R.string.softkey_confirm))
+        }
         softKeys.refreshKeyProfile()
         // The accent color may have changed in Settings while this activity was
         // backgrounded; theme overlays only apply at onCreate, so recreate to pick it up.
