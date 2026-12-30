@@ -45,3 +45,40 @@ jobs:
           path: dist/
           retention-days: 7
           if-no-files-found: error
+
+  overlay-emulator:
+    if: github.ref == 'refs/heads/feature/f21-home-overlay-prototype'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: FlipLauncher-zhCN-test
+          path: dist
+      - name: Provision isolated Android 11 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -e /dev/kvm || { echo "KVM unavailable on ephemeral runner"; exit 1; }
+          sudo chmod 666 /dev/kvm
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sdkmanager "emulator" "platform-tools" "system-images;android-30;google_apis;x86_64"
+          echo no | avdmanager create avd -f -n f21-smoke -k "system-images;android-30;google_apis;x86_64" --device pixel
+          emulator -avd f21-smoke -no-window -no-audio -gpu swiftshader_indirect -no-snapshot -no-boot-anim -memory 2048 -cores 2 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 180 bash -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 2; done'
+          adb shell settings put global window_animation_scale 1
+          adb shell settings put global transition_animation_scale 1
+          adb shell settings put global animator_duration_scale 1
+      - name: Run retained Home window smoke tests
+        run: python3 scripts/f21_overlay_smoke.py smoke dist/FlipLauncher-v1.1.1-zhCN-test.apk
+      - name: Save smoke evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlipLauncher-overlay-smoke
+          path: |
+            smoke/
+            ${{ runner.temp }}/emulator.log
+          retention-days: 7
