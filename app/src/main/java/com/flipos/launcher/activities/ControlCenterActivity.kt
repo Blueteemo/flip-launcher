@@ -225,8 +225,10 @@ class ControlCenterActivity : AppCompatActivity() {
 
     override fun onPause() {
         active = false
-        if (::motionContent.isInitialized) DrawerMotion.reset(motionContent)
-        if (closing && !isFinishing) finishNow()
+        if (closing) {
+            if (::motionContent.isInitialized) motionContent.animate().cancel()
+            if (!isFinishing) finishNow()
+        } else if (::motionContent.isInitialized) DrawerMotion.reset(motionContent)
         handler.removeCallbacks(ticker)
         frost?.stop()
         if (torchRegistered) runCatching { cm?.unregisterTorchCallback(torchCallback) }

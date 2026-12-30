@@ -277,9 +277,17 @@ class AppDrawerActivity : AppCompatActivity() {
     override fun onPause() {
         resumedForMotion = false
         animateEntry = false
-        if (!closing) backgroundTransition?.startTransition(0)
-        if (::motionContent.isInitialized) DrawerMotion.reset(motionContent)
-        if (closing && !isFinishing) finishNow()
+        if (closing) {
+            if (::motionContent.isInitialized) motionContent.animate().cancel()
+            if (!isFinishing) finishNow()
+        } else {
+            if (::motionContent.isInitialized) DrawerMotion.reset(motionContent)
+            if (backgroundTransition != null) {
+                window.setBackgroundDrawableResource(R.color.kai_overlay)
+                backgroundTransition = null
+            }
+            if (::pageIndicator.isInitialized) pageIndicator.animateChanges = prefs.isAnimationsEnabled()
+        }
         wallpaperFrost?.stop()
         pendingConfirmKey = null
         if (receiverRegistered) unregisterReceiver(packageReceiver)
