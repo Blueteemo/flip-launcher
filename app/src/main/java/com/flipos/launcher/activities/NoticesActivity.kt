@@ -29,6 +29,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -296,7 +297,7 @@ private class NoticesContent(
             // Same footer material over a quiet underlay so notification
             // text scrolling behind the strip never competes with its rows.
             background = LayerDrawable(arrayOf(
-                ColorDrawable(0xC0141820.toInt()),
+                ColorDrawable(0xF0161A21.toInt()),
                 androidx.core.content.ContextCompat.getDrawable(activity, R.drawable.bg_f21_softkey_material)!!
             ))
             setPadding(0, px(4), 0, px(2))
@@ -334,6 +335,27 @@ private class NoticesContent(
                 isFocusableInTouchMode = true
                 isClickable = true
                 setOnClickListener { menuSelection = index; selectMenu() }
+                // Android's focusable-in-touch-mode TextView can consume an
+                // initial touch solely to focus. Here a single deliberate
+                // tap must act exactly once, including on the second row.
+                setOnTouchListener { view, event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            view.requestFocus()
+                            view.isPressed = true
+                        }
+                        MotionEvent.ACTION_MOVE -> if (event.x < 0 || event.x >= view.width ||
+                            event.y < 0 || event.y >= view.height) view.isPressed = false
+                        MotionEvent.ACTION_UP -> {
+                            val activate = view.isPressed && event.x >= 0 && event.x < view.width &&
+                                event.y >= 0 && event.y < view.height
+                            view.isPressed = false
+                            if (activate) view.performClick()
+                        }
+                        MotionEvent.ACTION_CANCEL -> view.isPressed = false
+                    }
+                    true
+                }
             }
             rows.add(label)
             stripes.add(stripe)
