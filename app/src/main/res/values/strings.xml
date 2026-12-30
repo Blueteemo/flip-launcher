@@ -219,8 +219,7 @@
     <string name="cc_unavailable">Unavailable</string>
     <string name="cc_unknown">Unknown</string>
     <string name="cc_permission">Permission</string>
-    <string name="cc_brightness">Brightness</string>
-    <string name="cc_auto_brightness">Auto brightness</string>
+    <string name="cc_brightness">Screen brightness</string>
     <string name="cc_media_volume">Media volume</string>
     <string name="cc_percent">%1$d%%</string>
     <string name="cc_action_failed">This action is unavailable on this device.</string>
@@ -228,7 +227,7 @@
     <string name="cc_sound_settings">Sound settings</string>
     <string name="cc_allow_brightness">Allow modifying system settings to adjust device brightness.</string>
     <string name="cc_allow_torch">Allow camera access to control the flashlight. No image is captured.</string>
-    <string name="cc_manual_brightness">Manual brightness enabled</string>
+    <string name="cc_brightness_unavailable">Unable to adjust brightness. Use Display settings.</string>
     <string name="cc_profile_default">Profile default</string>
     <string name="softkey_confirm">Confirm</string>
     <string name="softkey_enable">Enable</string>

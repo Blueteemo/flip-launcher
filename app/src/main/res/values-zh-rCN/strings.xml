@@ -220,7 +220,6 @@
     <string name="cc_unknown">未知</string>
     <string name="cc_permission">授权</string>
     <string name="cc_brightness">屏幕亮度</string>
-    <string name="cc_auto_brightness">自动亮度</string>
     <string name="cc_media_volume">媒体音量</string>
     <string name="cc_percent">%1$d%%</string>
     <string name="cc_action_failed">此设备暂不支持此操作</string>
@@ -228,7 +227,7 @@
     <string name="cc_sound_settings">声音设置</string>
     <string name="cc_allow_brightness">允许修改系统设置后即可调整设备亮度</string>
     <string name="cc_allow_torch">授权相机权限才能控制手电筒，不会拍摄图像</string>
-    <string name="cc_manual_brightness">已切换为手动亮度</string>
+    <string name="cc_brightness_unavailable">无法直接调节亮度，请在系统显示设置中调整</string>
     <string name="cc_profile_default">恢复机型默认</string>
     <string name="softkey_confirm">确定</string>
     <string name="softkey_enable">开启</string>

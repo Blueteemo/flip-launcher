@@ -141,7 +141,6 @@ internal class ControlCenterScreen(
     private var stateAgain = false
     private var torchRegistered = false
     private var brightnessGrantPending = false
-    private var manualModeToastShown = false
     private val cm by lazy { getSystemService(Context.CAMERA_SERVICE) as? CameraManager }
     private val nm by lazy { getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager }
     private val audio by lazy { getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
@@ -548,7 +547,7 @@ internal class ControlCenterScreen(
         val wifiStatus: Int, val wifiOn: Boolean,
         val btStatus: Int, val btOn: Boolean,
         val dndStatus: Int, val dndOn: Boolean,
-        val brightness: Int?, val automatic: Boolean, val volume: Int?,
+        val brightness: Int?, val volume: Int?,
         val cameraScanned: Boolean, val cameraId: String?,
     )
 
@@ -593,8 +592,6 @@ internal class ControlCenterScreen(
         val dndStatus = when { filter == null || filter == NotificationManager.INTERRUPTION_FILTER_UNKNOWN -> R.string.cc_unknown
             dnd -> R.string.cc_on; else -> R.string.cc_off }
         val brightnessRaw = runCatching { Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) }.getOrNull()
-        val automatic = runCatching { Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE) ==
-            Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC }.getOrDefault(false)
         val discovered = if (scanCamera && Build.VERSION.SDK_INT >= 23) runCatching {
             cm?.cameraIdList?.firstOrNull { id ->
                 cm?.getCameraCharacteristics(id)?.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
@@ -602,7 +599,7 @@ internal class ControlCenterScreen(
         }.getOrNull() else null
         return SystemSnapshot(wifiStatus, connected || wifiEnabled == true, btStatus, btEnabled == true,
             dndStatus, dnd, brightnessRaw?.let { (it.coerceIn(0,255) * 100f / 255).roundToInt() },
-            automatic, readVolumePercent(), scanCamera, discovered)
+            readVolumePercent(), scanCamera, discovered)
     }
 
     private fun applySystemSnapshot(s: SystemSnapshot) {
@@ -617,7 +614,6 @@ internal class ControlCenterScreen(
         setTile(3, R.string.cc_settings)
         setTile(4, s.dndStatus, s.dndOn)
         setTile(5, R.string.cc_open)
-        brightness.name.text = getString(if (s.automatic) R.string.cc_auto_brightness else R.string.cc_brightness)
         updateSlider(brightness, s.brightness)
         updateSlider(volume, s.volume)
     }
@@ -699,23 +695,17 @@ internal class ControlCenterScreen(
     }
     private fun setBrightnessPercent(percent: Int) {
         if (!mayWriteBrightness()) { requestBrightnessAccess(); return }
-        // Only an explicit slider adjustment changes auto mode to manual.
+        // Android 11 synchronizes this public integer setting with its
+        // brightness float. Never write SCREEN_BRIGHTNESS_MODE: on AOSP the
+        // auto-brightness controller can consume user brightness changes
+        // without disabling the ambient sensor. The private auto-adjustment
+        // setting is not writable by ordinary modern-target applications.
+        // OEMs may behave differently; always read the actual setting back.
         val success = runCatching {
-            val resolver = contentResolver
-            val wasAuto = Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, 0) ==
-                Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
-            if (wasAuto) {
-                check(Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE,
-                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL))
-                if (!manualModeToastShown) {
-                    manualModeToastShown = true
-                    Toast.makeText(this, R.string.cc_manual_brightness, Toast.LENGTH_SHORT).show()
-                }
-            }
-            Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS,
+            Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS,
                 (percent.coerceIn(0,100) * 255f / 100).roundToInt().coerceAtLeast(1))
         }.getOrDefault(false)
-        if (!success) unavailable()
+        if (!success) Toast.makeText(this, R.string.cc_brightness_unavailable, Toast.LENGTH_SHORT).show()
         refreshStates()
     }
     private fun readVolumePercent(): Int? = runCatching {

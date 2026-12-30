@@ -120,6 +120,36 @@ try:
             shell("input","keyevent","20")
             shell("input","keyevent","20")
             dump("07-control-brightness-focus")
+            # Explicitly grant write-system-settings only on the disposable
+            # emulator. Exercise the ordinary public slider entry, no
+            # privileged production API, and verify both original modes.
+            shell("appops","set",PKG,"WRITE_SETTINGS","allow")
+            observations=[]
+            old_mode=shell("settings","get","system","screen_brightness_mode").strip()
+            old_value=shell("settings","get","system","screen_brightness").strip()
+            for mode in ("0","1"):
+                shell("settings","put","system","screen_brightness_mode",mode)
+                shell("settings","put","system","screen_brightness","45")
+                time.sleep(1.6)
+                before=shell("settings","get","system","screen_brightness").strip()
+                ui=dump("07-brightness-mode-"+mode)
+                node(ui,label="Screen brightness")
+                seek=next(n for n in ui.iter("node") if
+                    n.get("class")=="android.widget.SeekBar" and
+                    n.get("content-desc")=="Screen brightness")
+                x1,y1,x2,y2=map(int,re.findall(r"\d+",seek.get("bounds","")))
+                shell("input","tap",str(x1+(x2-x1)*3//4),str((y1+y2)//2))
+                wait_panel()
+                actual_mode=shell("settings","get","system","screen_brightness_mode").strip()
+                actual_value=shell("settings","get","system","screen_brightness").strip()
+                assert actual_mode==mode, (mode,actual_mode)
+                assert int(actual_value)>100 and actual_value!=before, (mode,before,actual_value)
+                observations.append(f"mode {mode}: brightness {before} -> {actual_value}, mode retained")
+                after=dump("07-brightness-adjusted-"+mode)
+                node(after,label="Screen brightness")
+            (OUT/"brightness-mode-results.txt").write_text("\n".join(observations)+"\n")
+            shell("settings","put","system","screen_brightness_mode",old_mode)
+            shell("settings","put","system","screen_brightness",old_value)
         tap(node(control,label="Back"));wait_panel()
         assert_home_record(main)
         home=dump(f"08-home-after-control-{i}")
