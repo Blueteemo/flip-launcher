@@ -165,7 +165,7 @@ try:
     assert len(titles.intersection({"SmokeNotice1","SmokeNotice2"}))==1, titles
     tap(node(notices,label="Dismiss All"));wait_panel()
     confirmed=dump("17-notice-confirm-all")
-    tap(node(confirmed,label="Dismiss All"));wait_panel()
+    tap(node(confirmed,rid="button1"));wait_panel()
     empty=dump("18-notices-dismissed")
     assert not any(n.get("text") in {"SmokeNotice1","SmokeNotice2"} for n in empty.iter("node"))
     shell("input","keyevent","4");wait_panel()
