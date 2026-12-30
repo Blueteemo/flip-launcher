@@ -38,6 +38,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.flipos.launcher.R
 import com.flipos.launcher.data.LauncherPrefs
 import com.flipos.launcher.ui.SoftKeyBar
@@ -103,14 +105,26 @@ class ControlCenterActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         prefs = LauncherPrefs(this)
         if (!prefs.isAnimationsEnabled()) theme.applyStyle(R.style.ThemeOverlay_FlipLauncher_NoAnimations, true)
+        // Keep the native status icons, but extend the same cached wallpaper
+        // material behind them. Content still starts below the genuine inset;
+        // this removes the sharp strip of unblurred wallpaper seen on F21.
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        window.statusBarColor = Color.TRANSPARENT
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            // Use the genuine OS status bar and insets instead of painting a mock.
-            fitsSystemWindows = true
+            fitsSystemWindows = false
             clipChildren = false
             clipToPadding = false
         }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val status = insets.getInsets(WindowInsetsCompat.Type.statusBars())
+            view.setPadding(status.left, status.top, status.right, 0)
+            insets
+        }
         setContentView(root)
+        ViewCompat.requestApplyInsets(root)
         root.addView(text(getString(R.string.control_center), 30, white).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setPadding(px(22), 0, px(18), 0)
