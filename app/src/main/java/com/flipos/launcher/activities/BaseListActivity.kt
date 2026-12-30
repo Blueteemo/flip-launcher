@@ -3,6 +3,17 @@ package com.flipos.launcher.activities
 import com.flipos.launcher.R
 
 import android.os.Bundle
+import android.os.Build
+import android.graphics.Color
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.flipos.launcher.ui.WallpaperFrost
+import com.flipos.launcher.util.F21HomeKeys
+import kotlin.math.roundToInt
 import android.view.KeyEvent
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -25,6 +36,7 @@ abstract class BaseListActivity : AppCompatActivity() {
     protected lateinit var softKeys: SoftKeyBar
 
     /** The accent color applied this onCreate, so [onResume] can detect a change and [recreate]. */
+    private var settingsFrost: WallpaperFrost.Controller? = null
     private var appliedAccentColor: LauncherPrefs.AccentColor? = null
 
     /**
@@ -44,7 +56,38 @@ abstract class BaseListActivity : AppCompatActivity() {
         if (!prefs.isAnimationsEnabled()) {
             theme.applyStyle(R.style.ThemeOverlay_FlipLauncher_NoAnimations, true)
         }
-        setContentView(R.layout.activity_list)
+        val previewSettings = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()) &&
+            (this is SettingsActivity || this is AppearanceSettingsActivity ||
+                this is NotificationSettingsActivity || this is HomeKeysSettingsActivity ||
+                this is AppsSettingsActivity)
+        if (previewSettings) {
+            // Visual prototype only: preserve all existing Settings activities.
+            // The cached backdrop is never blurred per-frame and remains fixed
+            // while lists scroll. If absent, opaque original window background
+            // remains readable without requesting any additional permission.
+            val controls = layoutInflater.inflate(R.layout.activity_list, null)
+            controls.fitsSystemWindows = false
+            val material = View(this).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                isFocusable = false
+            }
+            val host = FrameLayout(this).apply {
+                addView(material, FrameLayout.LayoutParams(-1, -1))
+                addView(controls, FrameLayout.LayoutParams(-1, -1))
+            }
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            window.statusBarColor = Color.TRANSPARENT
+            ViewCompat.setOnApplyWindowInsetsListener(host) { _, insets ->
+                val status = insets.getInsets(WindowInsetsCompat.Type.statusBars())
+                controls.setPadding(status.left, status.top, status.right, 0)
+                insets
+            }
+            setContentView(host)
+            host.post { ViewCompat.requestApplyInsets(host) }
+            settingsFrost = WallpaperFrost.Controller(material, true, fullPanel = true)
+        } else setContentView(R.layout.activity_list)
         titleView = findViewById(R.id.title)
         listView = findViewById(R.id.list)
         softKeys = findViewById(R.id.soft_keys)
@@ -52,6 +95,29 @@ abstract class BaseListActivity : AppCompatActivity() {
         // Short insert/remove/move animations when enabled; no change cross-fade
         // (rows rebind often on refresh and it would flicker). Null = instant.
         listView.itemAnimator = if (prefs.isAnimationsEnabled()) listItemAnimator() else null
+        if (previewSettings) {
+            val scale = resources.displayMetrics.widthPixels.coerceAtLeast(1) / 480f
+            fun px(n: Int) = (n * scale).roundToInt().coerceAtLeast(1)
+            titleView.setBackgroundColor(Color.TRANSPARENT)
+            titleView.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            titleView.setPadding(px(22), 0, px(18), 0)
+            titleView.setTextColor(0xFFF4F7FC.toInt())
+            titleView.setTextSize(TypedValue.COMPLEX_UNIT_PX,
+                33 * scale * resources.configuration.fontScale.coerceIn(.85f, 1.15f))
+            titleView.includeFontPadding = false
+            titleView.layoutParams = titleView.layoutParams.apply { height = px(56) }
+            softKeys.setWallpaperBacked()
+            listView.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
+                override fun onChildViewAttachedToWindow(view: View) {
+                    if (view.id != R.id.section_title || view !is TextView) return
+                    view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    // Slightly tighter spacing offsets the larger group label,
+                    // without altering actual row size or scroll behavior.
+                    view.setPaddingRelative(view.paddingStart, px(10), view.paddingEnd, px(4))
+                }
+                override fun onChildViewDetachedFromWindow(view: View) = Unit
+            })
+        }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -62,6 +128,11 @@ abstract class BaseListActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        settingsFrost?.start()
+        if (this !is NoticesActivity) {
+            softKeys.configureOrdinarySelection(getString(
+                if (this is SettingsActivity) R.string.softkey_open else R.string.softkey_confirm))
+        }
         softKeys.refreshKeyProfile()
         // The accent color may have changed in Settings while this activity was
         // backgrounded; theme overlays only apply at onCreate, so recreate to pick it up.
@@ -69,6 +140,11 @@ abstract class BaseListActivity : AppCompatActivity() {
             isRecreatingForAccent = true
             recreate()
         }
+    }
+
+    override fun onPause() {
+        settingsFrost?.stop()
+        super.onPause()
     }
 
     /**

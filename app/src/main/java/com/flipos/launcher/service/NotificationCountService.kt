@@ -88,6 +88,7 @@ class NotificationCountService : NotificationListenerService() {
             text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty(),
             postTime = sbn.postTime,
             icon = loadSmallIcon(sbn),
+            clearable = sbn.isClearable,
         )
     }
 
@@ -132,9 +133,22 @@ class NotificationCountService : NotificationListenerService() {
         null
     }
 
-    fun dismiss(key: String) = cancelNotification(key)
+    fun dismiss(key: String) = dismissClearable(listOf(key))
 
-    fun dismissAll() = cancelAllNotifications()
+    /** Public listener API; only cancel currently clearable notifications
+     * explicitly selected from the launcher's visible list. */
+    fun dismissClearable(keys: List<String>): Int {
+        if (keys.isEmpty()) return 0
+        val selected = keys.toHashSet()
+        val eligible = try {
+            activeNotifications.filter { it.key in selected && it.isClearable }.map { it.key }
+        } catch (_: SecurityException) { return 0 }
+        if (eligible.isEmpty()) return 0
+        return try {
+            cancelNotifications(eligible.toTypedArray())
+            eligible.size
+        } catch (_: SecurityException) { 0 }
+    }
 
     companion object {
         /**

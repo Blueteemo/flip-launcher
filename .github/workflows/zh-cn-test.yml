@@ -2,7 +2,7 @@ name: Simplified Chinese launcher test
 
 on:
   push:
-    branches: [feature/zh-cn-hide-settings, feature/f21-control-center, feature/f21-home-overlay-prototype, feature/f21-overlay-visual-fixes, feature/f21-overlay-notices, feature/f21-english-compact, feature/f21-bc-approved]
+    branches: [feature/zh-cn-hide-settings, feature/f21-control-center, feature/f21-home-overlay-prototype, feature/f21-overlay-visual-fixes, feature/f21-overlay-notices, feature/f21-english-compact, feature/f21-bc-approved, feature/f21-refinement-combined]
   workflow_dispatch:
 
 permissions:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/feature/zh-cn-hide-settings' || github.ref == 'refs/heads/feature/f21-control-center' || github.ref == 'refs/heads/feature/f21-home-overlay-prototype' || github.ref == 'refs/heads/feature/f21-overlay-visual-fixes' || github.ref == 'refs/heads/feature/f21-english-compact' || github.ref == 'refs/heads/feature/f21-bc-approved'
+    if: github.ref == 'refs/heads/feature/zh-cn-hide-settings' || github.ref == 'refs/heads/feature/f21-control-center' || github.ref == 'refs/heads/feature/f21-home-overlay-prototype' || github.ref == 'refs/heads/feature/f21-overlay-visual-fixes' || github.ref == 'refs/heads/feature/f21-english-compact' || github.ref == 'refs/heads/feature/f21-bc-approved' || github.ref == 'refs/heads/feature/f21-refinement-combined'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -48,7 +48,7 @@ jobs:
           if-no-files-found: error
 
   overlay-emulator:
-    if: github.ref == 'refs/heads/feature/f21-bc-approved'
+    if: github.ref == 'refs/heads/feature/f21-refinement-combined'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -91,8 +91,12 @@ jobs:
           adb shell settings put global window_animation_scale 1
           adb shell settings put global transition_animation_scale 1
           adb shell settings put global animator_duration_scale 1
+      - name: Build disposable notification fixture
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          scripts/notification-fixture/build.sh "$RUNNER_TEMP/notification-fixture"
       - name: Run retained Home window smoke tests
-        run: ADB="$ANDROID_HOME/platform-tools/adb" python3 scripts/f21_overlay_smoke.py smoke dist/FlipLauncher-v1.1.1-zhCN-test.apk
+        run: ADB="$ANDROID_HOME/platform-tools/adb" FIXTURE="$RUNNER_TEMP/notification-fixture/fixture.apk" python3 scripts/f21_overlay_smoke.py smoke dist/FlipLauncher-v1.1.1-zhCN-test.apk
       - name: Save smoke evidence
         if: always()
         uses: actions/upload-artifact@v4

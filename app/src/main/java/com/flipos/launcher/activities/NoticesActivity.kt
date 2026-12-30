@@ -22,7 +22,6 @@ import com.flipos.launcher.ui.SoftKeyBar
 import com.flipos.launcher.ui.WallpaperFrost
 import com.flipos.launcher.ui.listItemAnimator
 import com.flipos.launcher.util.F21HomeKeys
-import com.flipos.launcher.util.F21LeftSoftPress
 import android.os.Build
 import android.content.Intent
 import android.os.Bundle
@@ -48,7 +47,7 @@ class NoticesActivity : BaseListActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         content = NoticesContent(this, titleView, listView, softKeys, findViewById(R.id.empty_view),
-            embedded = false, dismiss = { finish() })
+            embedded = false, dismiss = { finish() }, back = { finish() })
     }
 
     override fun onResume() {
@@ -69,27 +68,40 @@ private class NoticesContent(
     private val emptyView: TextView,
     private val embedded: Boolean,
     private val dismiss: () -> Unit,
+    private val back: () -> Unit,
 ) : ContextWrapper(activity) {
     private val adapter = NoticeRowAdapter(onClick = { openNotice(it) })
     private var active = false
+    private val f21 get() = F21HomeKeys.enabled(Build.MODEL, LauncherPrefs(activity).getKeyProfile())
     private val storeListener: () -> Unit = { activity.runOnUiThread { if (active && !activity.isDestroyed) refresh() } }
 
     init {
         listView.adapter = adapter
         if (embedded) softKeys.setWallpaperBacked()
-        softKeys.setLabels(
-            getString(R.string.softkey_dismiss),
-            getString(R.string.softkey_select),
-            getString(R.string.softkey_dismiss_all),
-        )
-        softKeys.setOnLeftClick { dismissFocused() }
+        configureFooter()
+    }
+
+    private fun configureFooter() {
+        if (f21) {
+            // F21's native right key is Back. Keep hardware and touch labels
+            // synchronized through the existing shared left/right mapping.
+            softKeys.setLabels(getString(R.string.softkey_back), getString(R.string.softkey_open),
+                getString(R.string.softkey_dismiss))
+            softKeys.setOnLeftBackClick { back() }
+            softKeys.setOnRightClick { showClearMenu() }
+        } else {
+            softKeys.setLabels(getString(R.string.softkey_dismiss), getString(R.string.softkey_open),
+                getString(R.string.softkey_dismiss_all))
+            softKeys.setOnLeftClick { dismissFocused() }
+            softKeys.setOnRightClick { dismissAll() }
+        }
         softKeys.setOnCenterClick { openFocused() }
-        softKeys.setOnRightClick { dismissAll() }
     }
 
     fun resume() {
         if (active) return
         active = true
+        configureFooter()
         softKeys.refreshKeyProfile()
         NotificationStore.addListener(storeListener)
         if (!isNotificationAccessGranted()) {
@@ -121,8 +133,15 @@ private class NoticesContent(
 
     private fun refresh() {
         val items = NotificationStore.items
+        val granted = isNotificationAccessGranted()
+        softKeys.setCenterActionLabel(when {
+            !granted -> getString(R.string.softkey_enable)
+            items.isNotEmpty() -> getString(R.string.softkey_open)
+            else -> null
+        }, hideOnF21 = granted && items.isNotEmpty())
         titleView.text = getString(R.string.title_notices, items.size)
         adapter.submit(items)
+        softKeys.setVisibleSidesEnabled(granted && items.isNotEmpty(), !f21 && granted && items.isNotEmpty() || f21)
         if (items.isEmpty()) {
             emptyView.text = getString(
                 if (isNotificationAccessGranted()) R.string.notices_empty else R.string.notices_access_required,
@@ -175,29 +194,72 @@ private class NoticesContent(
         dismiss()
     }
 
+    private fun clearItems(items: List<NoticeItem>) {
+        if (items.isEmpty()) {
+            Toast.makeText(this, R.string.notices_nothing_to_clear, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val service = NotificationCountService.instance
+        val ordinary = service?.dismissClearable(items.filter { it.clearable }.map { it.key }) ?: 0
+        val hidden = NotificationStore.hideOngoing(items)
+        if (hidden > 0) {
+            Toast.makeText(this, getString(R.string.notices_hidden_here, hidden), Toast.LENGTH_SHORT).show()
+        } else if (ordinary == 0) {
+            Toast.makeText(this, R.string.notices_clear_changed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun dismissFocused() {
-        val item = adapter.itemAt(focusedPosition()) ?: return
-        NotificationCountService.instance?.dismiss(item.key)
+        val item = adapter.itemAt(focusedPosition())
+        if (item == null) {
+            Toast.makeText(this, R.string.notices_nothing_to_clear, Toast.LENGTH_SHORT).show()
+            return
+        }
+        clearItems(listOf(item))
     }
 
     private fun dismissAll() {
-        if (NotificationStore.items.isEmpty()) return
+        val selected = NotificationStore.items.toList()
+        if (selected.isEmpty()) {
+            Toast.makeText(this, R.string.notices_nothing_to_clear, Toast.LENGTH_SHORT).show()
+            return
+        }
         AlertDialog.Builder(activity)
             .setTitle(R.string.notices_dismiss_all_title)
-            .setPositiveButton(R.string.notices_dismiss_all_confirm) { _, _ ->
-                NotificationCountService.instance?.dismissAll()
-            }
+            .setPositiveButton(R.string.notices_dismiss_all_confirm) { _, _ -> clearItems(selected) }
             .setNegativeButton(R.string.notices_dismiss_all_cancel, null)
             .show()
     }
 
+    fun showClearMenu() {
+        if (!isNotificationAccessGranted() || NotificationStore.items.isEmpty()) return
+        val dialog = AlertDialog.Builder(activity)
+            .setTitle(R.string.softkey_dismiss)
+            .setItems(arrayOf(getString(R.string.notices_clear_current), getString(R.string.notices_clear_all))) { _, which ->
+                if (which == 0) dismissFocused() else dismissAll()
+            }.create()
+        dialog.setOnShowListener {
+            dialog.listView.requestFocus()
+            dialog.listView.setSelection(0)
+        }
+        dialog.show()
+    }
+
     fun keyDown(keyCode: Int): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_SOFT_LEFT) {
-            dismissFocused()
-            return true
+        when (keyCode) {
+            KeyEvent.KEYCODE_SOFT_LEFT -> {
+                if (f21) showClearMenu() else dismissFocused()
+                return true
+            }
+            KeyEvent.KEYCODE_SOFT_RIGHT -> {
+                if (f21) back() else dismissAll()
+                return true
+            }
+            KeyEvent.KEYCODE_MENU -> if (f21) { showClearMenu(); return true }
         }
         return false
     }
+
 }
 
 internal class NoticesScreen(
@@ -214,7 +276,6 @@ internal class NoticesScreen(
     private val prefs = LauncherPrefs(activity)
     private var active = false
     private var dismissed = false
-    private val leftPress = F21LeftSoftPress()
     override var closing = false
         private set
     override val view: View get() = root
@@ -267,7 +328,8 @@ internal class NoticesScreen(
             addView(controls, FrameLayout.LayoutParams(-1, -1))
         }
         frost = WallpaperFrost.Controller(material, true, fullPanel = true)
-        content = NoticesContent(activity, title, list, footer, empty, true, dismiss = { finishNow() })
+        content = NoticesContent(activity, title, list, footer, empty, true,
+            dismiss = { finishNow() }, back = { close() })
         if (animate) {
             DrawerMotion.prepare(motionContent, DrawerMotion.Style.NOTICES)
             motionContent.alpha = 0f
@@ -301,7 +363,6 @@ internal class NoticesScreen(
     }
     override fun pause() {
         active = false
-        leftPress.reset()
         content.pause()
         frost.stop()
         if (closing) finishNow()
@@ -337,9 +398,7 @@ internal class NoticesScreen(
     }
     override fun key(event: KeyEvent): Boolean {
         if (closing) return true
-        val action = F21HomeKeys.action(Build.MODEL, event.keyCode, event.scanCode, prefs.getKeyProfile())
-        if (leftPress.handle(action, event.action, event.repeatCount, event.isCanceled) { content.dismissFocused() })
-            return true
+        if (footer.dispatchF21MenuKeys(event)) return true
         if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) {
             if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) content.openFocused()
             return true

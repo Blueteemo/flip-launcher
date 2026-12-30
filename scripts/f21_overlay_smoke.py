@@ -59,6 +59,7 @@ try:
     shell("settings","put","global","policy_control","immersive.navigation=*")
     shell("input","keyevent","82")
     subprocess.run([ADB,"install","-r",sys.argv[2]],check=True)
+    subprocess.run([ADB,"install","-r",os.environ["FIXTURE"]],check=True)
     shell("am","force-stop",PKG)
     shell("run-as",PKG,"mkdir","-p","shared_prefs")
     xml = b'<?xml version="1.0" encoding="utf-8"?><map><string name="hardware_key_profile">f21_pro</string></map>'
@@ -135,7 +136,7 @@ try:
     assert_home_record(main)
     notices = dump("11-notices-no-access")
     node(notices,rid="empty_view")
-    tap(node(notices,label="Select"));wait_panel()
+    tap(node(notices,label="Enable"));wait_panel()
     assert "com.android.settings" in resumed(), resumed()
     shell("input","keyevent","4");wait_panel()
     assert_home_record(main)
@@ -145,34 +146,84 @@ try:
     # Grant only on disposable emulator; never use on a physical phone.
     shell("cmd","notification","allow_listener",PKG+"/com.flipos.launcher.service.NotificationCountService")
     time.sleep(1)
+    fixture = "com.flipos.launcher.smoke.fixture/.FixtureReceiver"
+    def post_fixture(title, body, ongoing=True, id=1):
+        shell("am","broadcast","-n",fixture,"--ei","id",str(id),"--es","title",title,
+              "--es","body",body,"--ez","ongoing",str(ongoing).lower())
+        time.sleep(.7)
+    def system_has_fixture(id):
+        data=shell("dumpsys","notification","--noredact")
+        # Notification List contains the active records, before the archive.
+        begin=data.find("Notification List:")
+        end=data.find("Enqueued Notification List:",begin)
+        if end<0: end=data.find("Ranking Config:",begin)
+        active=data[begin:end if end>=0 else None] if begin>=0 else data
+        return any("pkg=com.flipos.launcher.smoke.fixture" in line and re.search(r"\bid="+str(id)+r"\b",line)
+                   for line in active.splitlines() if "NotificationRecord" in line)
+    def titles(root):
+        return {n.get("text") for n in root.iter("node")}
+    def clear_menu(label):
+        page=dump("current-notices")
+        tap(node(page,label="Clear"));wait_panel()
+        menu=dump("current-clear-menu")
+        tap(node(menu,label=label));wait_panel()
+    # Ordinary shell notices still test the no-PendingIntent path; an
+    # isolated fixture creates a real ongoing Android notification.
     shell("cmd","notification","post","-t","SmokeNotice1","smoke1","Example_body")
     shell("cmd","notification","post","-t","SmokeNotice2","smoke2","Second_body")
-    time.sleep(1)
+    post_fixture("Ongoing_fixture","Original_body",True,1)
+    assert system_has_fixture(1), "Ongoing fixture not present in Android active list"
     tap(node(dump("12-home-with-notices"),label="Notices"));wait_panel()
     assert_home_record(main)
-    notices = dump("13-notices-with-rows")
+    notices=dump("13-notices-with-ongoing")
+    node(notices,label="Ongoing_fixture")
     node(notices,label="SmokeNotice1")
     node(notices,label="SmokeNotice2")
-    # Shell notifications have no content intent: tapping must not clear them.
-    tap(node(notices,label="SmokeNotice2")); wait_panel()
+    # Opening a no-intent ordinary notice must not incorrectly remove it.
+    tap(node(notices,label="SmokeNotice2"));wait_panel()
     assert_home_record(main)
     node(dump("14-notice-without-intent"),label="SmokeNotice2")
-    shell("input","keyevent","20"); wait_panel()
+    shell("input","keyevent","19");wait_panel()
     notices=dump("15-notice-focus")
-    focus = [n for n in notices.iter("node") if n.get("focused") == "true"]
-    assert focus, "No focused notification row"
-    tap(node(notices,label="Clear"));wait_panel()
-    notices=dump("16-notice-dismiss-one")
-    titles={n.get("text") for n in notices.iter("node")}
-    assert len(titles.intersection({"SmokeNotice1","SmokeNotice2"}))==1, titles
-    tap(node(notices,label="Clear all"));wait_panel()
-    confirmed=dump("17-notice-confirm-all")
+    focus=[n for n in notices.iter("node") if n.get("focused")=="true"]
+    # Focus could have moved through a different row after touch. Walk to
+    # top until the latest fixture is focused, without clicking it.
+    for k in range(6):
+        if any("Ongoing_fixture" in n.get("content-desc","") for n in focus): break
+        shell("input","keyevent","19");wait_panel()
+        notices=dump("15-notice-focus-retry")
+        focus=[n for n in notices.iter("node") if n.get("focused")=="true"]
+    assert any("Ongoing_fixture" in n.get("content-desc","") for n in focus), focus
+    clear_menu("Clear current notice")
+    hidden=dump("16-ongoing-hidden-locally")
+    assert "Ongoing_fixture" not in titles(hidden), titles(hidden)
+    assert system_has_fixture(1), "Launcher incorrectly canceled ongoing Android notification"
+    # Identical repost is not a material change, while actual changed content
+    # should become visible again without a restart.
+    post_fixture("Ongoing_fixture","Original_body",True,1)
+    assert "Ongoing_fixture" not in titles(dump("17-ongoing-identical-stays-hidden"))
+    post_fixture("Ongoing_fixture","Updated_body",True,1)
+    updated=dump("18-ongoing-update-reappears")
+    node(updated,label="Updated_body")
+    assert system_has_fixture(1)
+    post_fixture("Ordinary_fixture","Ordinary_body",False,2)
+    assert system_has_fixture(2)
+    clear_menu("Clear all notices")
+    confirmed=dump("19-notice-confirm-all")
     tap(node(confirmed,rid="button1"));wait_panel()
-    empty=dump("18-notices-dismissed")
-    assert not any(n.get("text") in {"SmokeNotice1","SmokeNotice2"} for n in empty.iter("node"))
-    shell("input","keyevent","4");wait_panel()
+    empty=dump("20-notices-cleared")
+    assert not any(n.get("text") in {"SmokeNotice1","SmokeNotice2","Ongoing_fixture","Ordinary_fixture"} for n in empty.iter("node"))
+    assert system_has_fixture(1), "Ongoing fixture was canceled by clear-all"
+    assert not system_has_fixture(2), "Clearable fixture remained in system"
+    # Actual removal then re-post with same identity clears stale suppression.
+    shell("am","broadcast","-n",fixture,"--ei","id","1","--ez","remove","true");time.sleep(.7)
+    assert not system_has_fixture(1)
+    post_fixture("Ongoing_fixture","Updated_body",True,1)
+    node(dump("21-removed-and-reposted-visible"),label="Ongoing_fixture")
+    page=dump("22-notice-back")
+    tap(node(page,label="Back"));wait_panel()
     assert_home_record(main)
-    home=dump("19-home-after-notices")
+    home=dump("23-home-after-notices")
     # Short no-audio A/B recording of right and left panel, same geometry.
     recorder=subprocess.Popen([ADB,"shell","screenrecord","--size","480x640","--bit-rate","3000000","--time-limit","10","/sdcard/panel-smoke.mp4"])
     time.sleep(1)
@@ -208,6 +259,8 @@ try:
     dialog=dump("29-language-picker")
     tap(node(dialog,label="简体中文"));time.sleep(1.5)
     zh_settings=dump("30-zh-settings")
+    center=node(zh_settings,rid="softkey_center")
+    assert center.get("content-desc")=="打开" and center.get("clickable")=="true", center.attrib
     # Locale recreation is expected; switch only in disposable emulator.
     shell("input","keyevent","4");wait_panel()
     home=dump("31-zh-home")
@@ -219,7 +272,11 @@ try:
     time.sleep(.8)
     tap(node(home,label="通知"));wait_panel()
     assert_home_record(zh_main)
-    dump("32-zh-notices")
+    zh_notice=dump("32-zh-notices")
+    node(zh_notice,label="清除")
+    node(zh_notice,label="返回")
+    center=node(zh_notice,rid="softkey_center")
+    assert center.get("content-desc")=="打开" and center.get("clickable")=="true", center.attrib
     shell("input","keyevent","4");wait_panel()
     home=dump("33-zh-home")
     tap(node(home,label="快捷"));wait_panel()
