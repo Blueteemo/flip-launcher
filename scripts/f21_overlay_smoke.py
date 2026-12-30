@@ -55,6 +55,7 @@ try:
     isolated = True
     shell("wm","size","480x640")
     shell("wm","density","208")
+    shell("settings","put","secure","immersive_mode_confirmations","confirmed")
     shell("settings","put","global","policy_control","immersive.navigation=*")
     shell("input","keyevent","82")
     subprocess.run([ADB,"install","-r",sys.argv[2]],check=True)

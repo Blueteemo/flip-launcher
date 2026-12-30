@@ -148,4 +148,36 @@ class F21HomeKeysTest {
         assertEquals(F21HomeKeys.MenuSides("Options", "Back", true),
             sides("Other", f21, true, "Back", "Options"))
     }
+    @Test fun menuHoldOpensAtThresholdOnceAndDoesNotOpenDrawerOnRelease() {
+        val press = F21MenuPress()
+        assertTrue(press.down(100L, 0))
+        assertFalse(press.down(100L, 1))
+        assertTrue(press.timeout(100L))
+        assertFalse(press.timeout(100L))
+        assertNull(press.up(100L, 900L, 500L, false))
+        assertTrue(press.down(200L, 0))
+        assertEquals(F21MenuPress.Release.SHORT, press.up(200L, 499L, 500L, false))
+        assertTrue(press.down(300L, 0))
+        assertEquals(F21MenuPress.Release.LONG, press.up(300L, 500L, 500L, false))
+        assertTrue(press.down(400L, 0))
+        press.reset()
+        assertFalse(press.timeout(400L))
+        assertNull(press.up(400L, 900L, 500L, false))
+        assertTrue(press.down(500L, 0))
+        assertNull(press.up(500L, 100L, 500L, true))
+    }
+
+    @Test fun settingsConsumesTransferredHeldMenuWithoutEatingNextPress() {
+        val guard = F21MenuTransfer()
+        guard.markOpened(100L)
+        assertTrue(guard.consume(KeyEvent.ACTION_DOWN, 100L, 1))
+        assertTrue(guard.consume(KeyEvent.ACTION_DOWN, 100L, 2))
+        assertTrue(guard.consume(KeyEvent.ACTION_UP, 100L, 0))
+        assertFalse(guard.consume(KeyEvent.ACTION_DOWN, 200L, 0))
+        assertFalse(guard.consume(KeyEvent.ACTION_UP, 200L, 0))
+        // Some window handoffs lose the old release; next downTime clears it.
+        guard.markOpened(300L)
+        assertFalse(guard.consume(KeyEvent.ACTION_DOWN, 400L, 0))
+        assertFalse(guard.consume(KeyEvent.ACTION_UP, 300L, 0))
+    }
 }

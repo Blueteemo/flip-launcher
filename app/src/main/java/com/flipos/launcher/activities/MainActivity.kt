@@ -47,6 +47,8 @@ import com.flipos.launcher.util.BackgroundLoader
 import com.flipos.launcher.util.F21HomeKeys
 import com.flipos.launcher.util.HomeSoftKeyTarget
 import com.flipos.launcher.util.F21DigitPress
+import com.flipos.launcher.util.F21MenuPress
+import com.flipos.launcher.util.F21MenuTransfer
 import com.flipos.launcher.util.accentColorAlpha
 import com.flipos.launcher.util.launchAppByKey
 import java.text.SimpleDateFormat
@@ -137,6 +139,8 @@ class MainActivity : AppCompatActivity() {
     private val f21DigitPress = F21DigitPress()
     private val f21DigitHandler = Handler(Looper.getMainLooper())
     private var f21DigitTimeout: Runnable? = null
+    private val f21MenuPress = F21MenuPress()
+    private var f21MenuTimeout: Runnable? = null
 
     /** The accent color applied this onCreate, so [onResume] can detect a change and [recreate]. */
     private var appliedAccentColor: LauncherPrefs.AccentColor? = null
@@ -374,6 +378,7 @@ class MainActivity : AppCompatActivity() {
         pausePanel()
         homeRoot.removeCallbacks(afterHomeFirstFrame)
         pendingF21HomeKey = null
+        resetF21MenuPress()
         resetF21DigitPress()
         wallpaperFrost?.stop()
         super.onPause()
@@ -401,6 +406,7 @@ class MainActivity : AppCompatActivity() {
             p.destroy()
         }
         panel = null
+        resetF21MenuPress()
         resetF21DigitPress()
         loader.cancel()
         super.onDestroy()
@@ -646,8 +652,37 @@ class MainActivity : AppCompatActivity() {
         f21DigitHandler.postAtTime(task, deadline)
     }
 
+    private fun cancelF21MenuTimeout() {
+        f21MenuTimeout?.let { f21DigitHandler.removeCallbacks(it) }
+        f21MenuTimeout = null
+    }
+
+    private fun resetF21MenuPress() {
+        cancelF21MenuTimeout()
+        f21MenuPress.reset()
+    }
+
+    private fun scheduleF21MenuTimeout(downTime: Long) {
+        cancelF21MenuTimeout()
+        val task = Runnable {
+            f21MenuTimeout = null
+            if (homeResumed && panel == null && hasWindowFocus() &&
+                F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()) &&
+                (currentFocus == null || currentFocus == appMenuButton || currentFocus == homeRoot) &&
+                f21MenuPress.timeout(downTime)) {
+                F21MenuTransfer.opened(downTime)
+                openOptions()
+            } else f21MenuPress.reset()
+        }
+        f21MenuTimeout = task
+        f21DigitHandler.postAtTime(task, downTime + ViewConfiguration.getLongPressTimeout().toLong())
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
-        if (!hasFocus) resetF21DigitPress()
+        if (!hasFocus) {
+            resetF21MenuPress()
+            resetF21DigitPress()
+        }
         else if (::homeRoot.isInitialized && homeResumed) {
             // Schedule from focus as well, since a slow Activity handoff can
             // outlast the onResume delay. Never run PM work before first focus.
@@ -675,6 +710,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (F21MenuTransfer.consumes(event)) return true
         panel?.let { return it.key(event) || super.dispatchKeyEvent(event) }
         if (::homeRoot.isInitialized && currentFocus == homeRoot &&
             F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()) &&
@@ -717,12 +753,29 @@ class MainActivity : AppCompatActivity() {
         }
         val action = F21HomeKeys.action(Build.MODEL, event.keyCode, event.scanCode, prefs.getKeyProfile())
             ?: return super.dispatchKeyEvent(event)
-        // A focused rail shortcut keeps its normal D-pad/OK click semantics.
-        // Capture OK before Android restores focus from touch mode only when
-        // there is no app selected or the menu button owns focus.
-        if (action == F21HomeKeys.Action.MENU && pendingF21HomeKey != action &&
-            currentFocus != null && currentFocus != appMenuButton && currentFocus != homeRoot) {
-            return super.dispatchKeyEvent(event)
+        if (action == F21HomeKeys.Action.MENU) {
+            // Focused rail shortcuts retain their native OK behavior.
+            if (!f21MenuPress.matches(event.downTime) &&
+                currentFocus != null && currentFocus != appMenuButton && currentFocus != homeRoot)
+                return super.dispatchKeyEvent(event)
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> {
+                    if (f21MenuPress.down(event.downTime, event.repeatCount))
+                        scheduleF21MenuTimeout(event.downTime)
+                    return true
+                }
+                KeyEvent.ACTION_UP -> {
+                    if (f21MenuPress.matches(event.downTime)) cancelF21MenuTimeout()
+                    when (f21MenuPress.up(event.downTime, event.eventTime - event.downTime,
+                        ViewConfiguration.getLongPressTimeout().toLong(), event.isCanceled)) {
+                        F21MenuPress.Release.SHORT -> openAppDrawer()
+                        F21MenuPress.Release.LONG -> openOptions()
+                        null -> Unit
+                    }
+                    return true
+                }
+                else -> return true
+            }
         }
         when (event.action) {
             KeyEvent.ACTION_DOWN -> {
@@ -741,9 +794,7 @@ class MainActivity : AppCompatActivity() {
                             if (longPress && prefs.getBackLongPressApp() != null) launchBackLongPressApp()
                             else openRightKeyApp()
                         }
-                        F21HomeKeys.Action.MENU -> {
-                            if (longPress) openOptions() else openAppDrawer()
-                        }
+                        F21HomeKeys.Action.MENU -> Unit // handled by the threshold state machine above
                     }
                 }
                 return true
@@ -834,6 +885,7 @@ class MainActivity : AppCompatActivity() {
     private fun openEmbeddedPanel(kind: String, saved: Bundle? = null) {
         if (!embeddedLayout || panel != null || !homeResumed) return
         pendingF21HomeKey = null
+        resetF21MenuPress()
         resetF21DigitPress()
         lateinit var screen: LauncherPanel
         val hooks = EmbeddedPanelCallbacks(

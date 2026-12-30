@@ -32,12 +32,12 @@ internal object F21SoftKeyVisuals {
             Position.CENTER -> Gravity.CENTER
             Position.RIGHT -> Gravity.END or Gravity.CENTER_VERTICAL
         }
-        val start = if (enabled) 8 else when (position) {
+        val start = if (enabled) { if (position == Position.LEFT) 12 else 8 } else when (position) {
             Position.LEFT -> 18
             Position.CENTER -> 16
             Position.RIGHT -> 8
         }
-        val end = if (enabled) 8 else when (position) {
+        val end = if (enabled) { if (position == Position.RIGHT) 12 else 8 } else when (position) {
             Position.LEFT -> 8
             Position.CENTER -> 16
             Position.RIGHT -> 18

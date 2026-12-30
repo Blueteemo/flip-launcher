@@ -110,3 +110,53 @@ internal class F21DigitPress {
         return Result.Dial((index + 1).toString())
     }
 }
+
+
+/** A physical menu-button hold fires once at the framework long-press deadline.
+ * The exact downTime pairs events, including cancellation and repeat. */
+internal class F21MenuPress {
+    enum class Release { SHORT, LONG }
+    private var pending: Long? = null
+    fun matches(downTime: Long) = pending == downTime
+    fun down(downTime: Long, repeat: Int): Boolean {
+        if (repeat != 0) return false
+        pending = downTime
+        return true
+    }
+    fun timeout(downTime: Long): Boolean {
+        if (!matches(downTime)) return false
+        pending = null
+        return true
+    }
+    fun up(downTime: Long, held: Long, threshold: Long, canceled: Boolean): Release? {
+        if (!matches(downTime)) return null
+        pending = null
+        if (canceled) return null
+        // Fallback if the main looper was too busy to dispatch the timer first.
+        return if (held >= threshold) Release.LONG else Release.SHORT
+    }
+    fun reset() { pending = null }
+}
+
+/** Settings is a separate Activity; swallow only the physical held OK event
+ * crossing into it. A fresh downTime can never inherit a stale guard. */
+internal class F21MenuTransfer {
+    private var opened: Long? = null
+    fun markOpened(downTime: Long) { opened = downTime }
+    fun consume(action: Int, downTime: Long, repeat: Int): Boolean {
+        val old = opened ?: return false
+        if (old != downTime) {
+            if (action == KeyEvent.ACTION_DOWN && repeat == 0) opened = null
+            return false
+        }
+        if (action == KeyEvent.ACTION_UP) opened = null
+        return action == KeyEvent.ACTION_DOWN || action == KeyEvent.ACTION_UP
+    }
+    companion object {
+        private val instance = F21MenuTransfer()
+        fun opened(downTime: Long) = instance.markOpened(downTime)
+        fun consumes(event: KeyEvent): Boolean =
+            event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER && event.scanCode == 353 &&
+                instance.consume(event.action, event.downTime, event.repeatCount)
+    }
+}

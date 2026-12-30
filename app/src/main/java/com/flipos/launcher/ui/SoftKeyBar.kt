@@ -15,6 +15,8 @@ import com.flipos.launcher.R
 import com.flipos.launcher.data.LauncherPrefs
 import com.flipos.launcher.util.F21HomeKeys
 import com.flipos.launcher.util.F21LeftSoftPress
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /**
  * The three-button bar pinned to the bottom of every screen, mimicking a
@@ -110,13 +112,34 @@ class SoftKeyBar @JvmOverloads constructor(
         val profile = LauncherPrefs(context).getKeyProfile()
         val sides = F21HomeKeys.menuSides(Build.MODEL, profile,
             leftIsBack, originalLeftLabel, originalRightLabel, context.getString(R.string.softkey_back))
-        refreshVisuals(F21HomeKeys.enabled(Build.MODEL, profile))
+        val f21 = F21HomeKeys.enabled(Build.MODEL, profile)
+        refreshVisuals(f21)
+        preserveCenterHitWidth(f21)
         if (rightBack != sides.rightBack) leftSoftPress.reset()
         rightBack = sides.rightBack
         bind(left, sides.leftLabel)
         bind(right, sides.rightLabel)
         bindClick(left, if (rightBack) originalRightAction else originalLeftAction)
         bindClick(right, if (rightBack) originalLeftAction else originalRightAction)
+    }
+
+    private fun preserveCenterHitWidth(f21: Boolean) {
+        if (!f21) {
+            if (center.layoutParams.width != ViewGroup.LayoutParams.WRAP_CONTENT)
+                center.layoutParams = center.layoutParams.apply { width = ViewGroup.LayoutParams.WRAP_CONTENT }
+            return
+        }
+        // B+C changes only the visual typography. The center remains the
+        // same width as its previous 18sp text plus 8dp sides (Home's center
+        // is a separate fixed ImageView). Use slightly less internal padding
+        // for 19sp, not a larger touch target that steals side-key width.
+        val painted = center.paint.measureText(center.text.toString())
+        val oldPadding = (8 * resources.displayMetrics.density).roundToInt() * 2
+        val target = maxOf(center.minimumWidth, ceil(painted * 18f / 19f).toInt() + oldPadding)
+        val inner = (target - ceil(painted).toInt()).coerceAtLeast(0)
+        center.setPaddingRelative(inner / 2, center.paddingTop, inner - inner / 2, center.paddingBottom)
+        if (center.layoutParams.width != target)
+            center.layoutParams = center.layoutParams.apply { width = target }
     }
 
     private fun refreshVisuals(f21: Boolean) {
