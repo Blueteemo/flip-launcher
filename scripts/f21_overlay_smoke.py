@@ -48,9 +48,11 @@ def tap(item):
 def wait_panel():
     time.sleep(.8)
 
+isolated = False
 try:
     serials = [l.split()[0] for l in adb("devices").decode().splitlines()[1:] if "\tdevice" in l]
     assert len(serials)==1 and serials[0].startswith("emulator-"), f"Refusing non-isolated target: {serials}"
+    isolated = True
     shell("wm","size","480x640")
     shell("wm","density","240")
     shell("input","keyevent","82")
@@ -107,5 +109,6 @@ try:
         raise AssertionError("Legacy fallback or runtime crash occurred")
     (OUT/"result.txt").write_text("PASS: drawer and control panels opened/closed in same MainActivity record for repeated cycles; drawer options and control focus paths reachable; system Back returns Home.\n"+main+"\n")
 finally:
-    (OUT/"logcat.txt").write_text(shell("logcat","-d"))
-    (OUT/"activity.txt").write_text(shell("dumpsys","activity","activities"))
+    if isolated:
+        (OUT/"logcat.txt").write_text(shell("logcat","-d"))
+        (OUT/"activity.txt").write_text(shell("dumpsys","activity","activities"))

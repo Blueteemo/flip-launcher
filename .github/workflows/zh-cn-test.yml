@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build:
@@ -48,15 +49,22 @@ jobs:
 
   overlay-emulator:
     if: github.ref == 'refs/heads/feature/f21-home-overlay-prototype'
-    needs: build
+    # Isolated retry of the already compiled prototype. Source guard ensures
+    # the smoke never tests a stale app binary when production source changes.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Verify source matches compiled prototype
+        run: |
+          git fetch --depth=1 origin 5209d8c61e302bccf31a6ef2be8fb0147c8d5edc
+          git diff --exit-code 5209d8c61e302bccf31a6ef2be8fb0147c8d5edc HEAD -- app gradle gradlew gradle.properties settings.gradle.kts
       - uses: actions/download-artifact@v4
         with:
           name: FlipLauncher-zhCN-test
           path: dist
+          github-token: ${{ github.token }}
+          run-id: 52754341058
       - name: Provision isolated Android 11 emulator
         shell: bash
         run: |
@@ -91,7 +99,7 @@ jobs:
           adb shell settings put global transition_animation_scale 1
           adb shell settings put global animator_duration_scale 1
       - name: Run retained Home window smoke tests
-        run: python3 scripts/f21_overlay_smoke.py smoke dist/FlipLauncher-v1.1.1-zhCN-test.apk
+        run: ADB="$ANDROID_HOME/platform-tools/adb" python3 scripts/f21_overlay_smoke.py smoke dist/FlipLauncher-v1.1.1-zhCN-test.apk
       - name: Save smoke evidence
         if: always()
         uses: actions/upload-artifact@v4
