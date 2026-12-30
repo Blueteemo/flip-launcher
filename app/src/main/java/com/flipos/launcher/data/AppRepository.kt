@@ -134,10 +134,20 @@ object AppRepository {
             .toList()
     }
 
-    /** Apps shown to the user (hidden ones removed). */
-    fun getVisibleApps(context: Context, prefs: LauncherPrefs): List<AppInfo> {
+    /** Return a ready snapshot without querying PM, loading icons or blocking on
+     * the background build lock. Used to bind the first drawer frame. */
+    fun peekVisibleApps(context: Context, prefs: LauncherPrefs): List<AppInfo>? {
+        val ready = catalog?.takeIf { it.key == catalogKey(context) } ?: return null
+        return cloneVisibleApps(context, ready.entries, prefs)
+    }
+
+    /** Apps shown to the user (hidden ones removed). Slow path runs off main. */
+    fun getVisibleApps(context: Context, prefs: LauncherPrefs): List<AppInfo> =
+        cloneVisibleApps(context, drawerCatalog(context), prefs)
+
+    private fun cloneVisibleApps(context: Context, apps: List<AppInfo>, prefs: LauncherPrefs): List<AppInfo> {
         val hidden = prefs.getHiddenKeys()
-        return drawerCatalog(context).filter { it.key !in hidden }.map { app ->
+        return apps.filter { it.key !in hidden }.map { app ->
             // A drawable cannot have two View callbacks/bounds; consumers get
             // independent instances while reusing the cached bitmap/state.
             val copy = app.icon.constantState?.newDrawable(context.resources)?.mutate() ?: app.icon

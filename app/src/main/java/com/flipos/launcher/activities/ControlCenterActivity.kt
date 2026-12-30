@@ -29,6 +29,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -40,12 +41,14 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnPreDraw
 import com.flipos.launcher.R
 import com.flipos.launcher.data.LauncherPrefs
 import com.flipos.launcher.ui.SoftKeyBar
 import com.flipos.launcher.ui.WallpaperFrost
 import com.flipos.launcher.util.ControlCenterNavigation
 import com.flipos.launcher.util.F21HomeKeys
+import com.flipos.launcher.util.BackgroundLoader
 import kotlin.math.roundToInt
 
 /** Lightweight, keypad-first control panel. Only public Android APIs are used;
@@ -63,7 +66,11 @@ class ControlCenterActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var active = false
     private var cameraId: String? = null
+    private var cameraChecked = false
     private var torchOn: Boolean? = null
+    private val statusLoader = BackgroundLoader()
+    private var stateLoading = false
+    private var stateAgain = false
     private var torchRegistered = false
     private var brightnessGrantPending = false
     private var manualModeToastShown = false
@@ -81,10 +88,10 @@ class ControlCenterActivity : AppCompatActivity() {
 
     private val torchCallback by lazy { object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(id: String, enabled: Boolean) {
-            if (id == cameraId) { torchOn = enabled; if (active) refreshStates() }
+            if (id == cameraId) { torchOn = enabled; if (active) applyTorchState() }
         }
         override fun onTorchModeUnavailable(id: String) {
-            if (id == cameraId) { torchOn = null; if (active) refreshStates() }
+            if (id == cameraId) { torchOn = null; if (active) applyTorchState() }
         }
     }
     }
@@ -125,10 +132,11 @@ class ControlCenterActivity : AppCompatActivity() {
         }
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
-        root.addView(text(getString(R.string.control_center), 30, white).apply {
+        val heading = text(getString(R.string.control_center), 30, white).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setPadding(px(22), 0, px(18), 0)
-        }, LinearLayout.LayoutParams(-1, px(56)))
+        }
+        root.addView(heading, LinearLayout.LayoutParams(-1, px(56)))
 
         // Reference: 480 x 640 design coordinates, 18px sides, 12px row gaps,
         // 15px footer gap. Weights consume *all* available vertical space rather
@@ -181,14 +189,19 @@ class ControlCenterActivity : AppCompatActivity() {
             setOnRightClick { showOptions() }
         }
         root.addView(footer, LinearLayout.LayoutParams(-1, -2))
+        setTile(3, R.string.cc_settings)
+        setTile(5, R.string.cc_open)
         root.post { focusViews[0].requestFocus() }
         frost = WallpaperFrost.Controller(root, true, fullPanel = true)
-        if (Build.VERSION.SDK_INT >= 23) {
-            cameraId = runCatching {
-                cm?.cameraIdList?.firstOrNull { id ->
-                    cm?.getCameraCharacteristics(id)?.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        if (F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()) &&
+            prefs.isAnimationsEnabled() && savedInstanceState == null) {
+            listOf(heading, panel).forEach { it.alpha = 0.82f }
+            root.doOnPreDraw {
+                listOf(heading, panel).forEach { view ->
+                    view.animate().alpha(1f).setDuration(100L)
+                        .setInterpolator(DecelerateInterpolator(1.7f)).start()
                 }
-            }.getOrNull()
+            }
         }
     }
 
@@ -215,7 +228,13 @@ class ControlCenterActivity : AppCompatActivity() {
 
     override fun finish() {
         super.finish()
-        if (::prefs.isInitialized && !prefs.isAnimationsEnabled()) overridePendingTransition(0, 0)
+        if (::prefs.isInitialized && (!prefs.isAnimationsEnabled() ||
+                F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()))) overridePendingTransition(0, 0)
+    }
+
+    override fun onDestroy() {
+        statusLoader.cancel()
+        super.onDestroy()
     }
 
     private data class Tile(val view: LinearLayout, val name: TextView, val state: TextView, val icon: ImageView) {
@@ -358,8 +377,33 @@ class ControlCenterActivity : AppCompatActivity() {
         t.view.contentDescription = "${t.name.text}, ${t.state.text}"
     }
 
+    private data class SystemSnapshot(
+        val wifiStatus: Int, val wifiOn: Boolean,
+        val btStatus: Int, val btOn: Boolean,
+        val dndStatus: Int, val dndOn: Boolean,
+        val brightness: Int?, val automatic: Boolean, val volume: Int?,
+        val cameraScanned: Boolean, val cameraId: String?,
+    )
+
     private fun refreshStates() {
-        if (!::brightness.isInitialized) return
+        if (!active || !::brightness.isInitialized) return
+        if (stateLoading) { stateAgain = true; return }
+        stateLoading = true
+        val scanCamera = !cameraChecked
+        statusLoader.load(
+            produce = { runCatching { readSystemSnapshot(scanCamera) }.getOrNull() },
+            consume = { snapshot ->
+                stateLoading = false
+                if (!active || isDestroyed) { stateAgain = false; return@load }
+                if (snapshot != null) applySystemSnapshot(snapshot)
+                if (stateAgain) { stateAgain = false; refreshStates() }
+            },
+        )
+    }
+
+    /** All device-service reads and camera capability discovery run away from
+     * the UI thread; controls are visible and focusable before statuses arrive. */
+    private fun readSystemSnapshot(scanCamera: Boolean): SystemSnapshot {
         val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
         val connected = runCatching {
             val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -369,27 +413,53 @@ class ControlCenterActivity : AppCompatActivity() {
                 manager?.activeNetworkInfo?.isConnected == true)
         }.getOrDefault(false)
         val wifiEnabled = runCatching { wifi?.isWifiEnabled }.getOrNull()
-        setTile(0, when { connected -> R.string.cc_connected; wifiEnabled == true -> R.string.cc_on
-            wifiEnabled == false -> R.string.cc_off; else -> R.string.cc_unknown }, connected || wifiEnabled == true)
+        val wifiStatus = when { connected -> R.string.cc_connected; wifiEnabled == true -> R.string.cc_on
+            wifiEnabled == false -> R.string.cc_off; else -> R.string.cc_unknown }
         val bt = runCatching { (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter }.getOrNull()
-        val btEnabled = if (hasBluetoothAccess()) runCatching { bt?.isEnabled }.getOrNull() else null
-        setTile(1, when { bt == null -> R.string.cc_unavailable; !hasBluetoothAccess() -> R.string.cc_permission
-            btEnabled == true -> R.string.cc_on; btEnabled == false -> R.string.cc_off; else -> R.string.cc_unknown }, btEnabled == true)
-        setTile(2, when { cameraId == null -> R.string.cc_unavailable; !hasCameraAccess() -> R.string.cc_permission
-            torchOn == true -> R.string.cc_on; torchOn == false -> R.string.cc_off; else -> R.string.cc_unavailable }, torchOn == true)
-        setTile(3, R.string.cc_settings)
+        val btAccess = hasBluetoothAccess()
+        val btEnabled = if (btAccess) runCatching { bt?.isEnabled }.getOrNull() else null
+        val btStatus = when { bt == null -> R.string.cc_unavailable; !btAccess -> R.string.cc_permission
+            btEnabled == true -> R.string.cc_on; btEnabled == false -> R.string.cc_off; else -> R.string.cc_unknown }
         val filter = if (Build.VERSION.SDK_INT >= 23) runCatching { nm?.currentInterruptionFilter }.getOrNull() else null
         val dnd = filter != null && filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN &&
             filter != NotificationManager.INTERRUPTION_FILTER_ALL
-        setTile(4, when { filter == null || filter == NotificationManager.INTERRUPTION_FILTER_UNKNOWN -> R.string.cc_unknown
-            dnd -> R.string.cc_on; else -> R.string.cc_off }, dnd)
-        setTile(5, R.string.cc_open)
+        val dndStatus = when { filter == null || filter == NotificationManager.INTERRUPTION_FILTER_UNKNOWN -> R.string.cc_unknown
+            dnd -> R.string.cc_on; else -> R.string.cc_off }
         val brightnessRaw = runCatching { Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) }.getOrNull()
         val automatic = runCatching { Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE) ==
             Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC }.getOrDefault(false)
-        brightness.name.text = getString(if (automatic) R.string.cc_auto_brightness else R.string.cc_brightness)
-        updateSlider(brightness, brightnessRaw?.let { (it.coerceIn(0,255) * 100f / 255).roundToInt() })
-        updateSlider(volume, readVolumePercent())
+        val discovered = if (scanCamera && Build.VERSION.SDK_INT >= 23) runCatching {
+            cm?.cameraIdList?.firstOrNull { id ->
+                cm?.getCameraCharacteristics(id)?.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            }
+        }.getOrNull() else null
+        return SystemSnapshot(wifiStatus, connected || wifiEnabled == true, btStatus, btEnabled == true,
+            dndStatus, dnd, brightnessRaw?.let { (it.coerceIn(0,255) * 100f / 255).roundToInt() },
+            automatic, readVolumePercent(), scanCamera, discovered)
+    }
+
+    private fun applySystemSnapshot(s: SystemSnapshot) {
+        setTile(0, s.wifiStatus, s.wifiOn)
+        setTile(1, s.btStatus, s.btOn)
+        if (s.cameraScanned) {
+            cameraChecked = true
+            cameraId = s.cameraId
+            startTorchWatch()
+        }
+        applyTorchState()
+        setTile(3, R.string.cc_settings)
+        setTile(4, s.dndStatus, s.dndOn)
+        setTile(5, R.string.cc_open)
+        brightness.name.text = getString(if (s.automatic) R.string.cc_auto_brightness else R.string.cc_brightness)
+        updateSlider(brightness, s.brightness)
+        updateSlider(volume, s.volume)
+    }
+
+    private fun applyTorchState() {
+        if (tiles.size < 3) return
+        setTile(2, when { !cameraChecked -> R.string.cc_unknown
+            cameraId == null -> R.string.cc_unavailable; !hasCameraAccess() -> R.string.cc_permission
+            torchOn == true -> R.string.cc_on; torchOn == false -> R.string.cc_off; else -> R.string.cc_unavailable }, torchOn == true)
     }
 
     private fun updateSlider(slider: Slider, percent: Int?) {

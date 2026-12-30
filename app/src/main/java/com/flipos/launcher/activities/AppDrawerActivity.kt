@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -122,9 +123,10 @@ class AppDrawerActivity : AppCompatActivity() {
         animateEntry = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()) &&
             prefs.isAnimationsEnabled() && savedInstanceState == null
         if (animateEntry) {
-            // Wait for the first measured, bound page before starting the fade.
+            // Immediate feedback: title is already legible; an available
+            // warm catalog binds before the first layout, not after a blank fade.
             // The fixed bottom bar is never part of the animation.
-            listOf(titleView, grid, pageIndicator).forEach { it.alpha = 0f }
+            listOf(titleView, grid, pageIndicator).forEach { it.alpha = 0.82f }
         }
 
         // The window shows the wallpaper through a translucent overlay (see
@@ -217,7 +219,16 @@ class AppDrawerActivity : AppCompatActivity() {
                 if (badgesChanged && !listMode) gridAdapter.notifyDataSetChanged()
                 bindRestored()
             }
-        } else refresh()
+        } else {
+            val wanted = stamp()
+            val cached = AppRepository.peekVisibleApps(this, prefs)
+            if (cached != null && stamp() == wanted) {
+                renderedStamp = wanted
+                allApps = cached
+                loaded = true
+                bindRestored()
+            } else refresh()
+        }
     }
 
     override fun finish() {
@@ -360,7 +371,7 @@ class AppDrawerActivity : AppCompatActivity() {
                 if (animateEntry) {
                     animateEntry = false
                     listOf(titleView, grid, pageIndicator).forEach { view ->
-                        view.animate().alpha(1f).setDuration(150L).start()
+                        view.animate().alpha(1f).setDuration(90L).setInterpolator(DecelerateInterpolator(1.7f)).start()
                     }
                 }
             }

@@ -18,6 +18,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
@@ -285,8 +286,9 @@ class MainActivity : AppCompatActivity() {
             if (f21 && prefs.isAnimationsEnabled()) {
                 // Only the home content fades; the soft-key bar never moves or fades.
                 listOf(rail, homeClockContent).forEach { view ->
-                    view.alpha = 0f
-                    view.animate().alpha(1f).setDuration(150L).start()
+                    // Do not reveal an empty wallpaper frame on return.
+                    view.alpha = 0.85f
+                    view.animate().alpha(1f).setDuration(90L).setInterpolator(DecelerateInterpolator(1.7f)).start()
                 }
             }
         }
@@ -458,7 +460,10 @@ class MainActivity : AppCompatActivity() {
     private fun openHomeKeyTarget(target: String) {
         when (target) {
             HomeSoftKeyTarget.NOTICES -> openNotifications()
-            HomeSoftKeyTarget.CONTROL_CENTER -> startActivity(Intent(this, ControlCenterActivity::class.java))
+            HomeSoftKeyTarget.CONTROL_CENTER -> {
+                startActivity(Intent(this, ControlCenterActivity::class.java))
+                if (F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())) overridePendingTransition(0, 0)
+            }
             HomeSoftKeyTarget.CONTACTS -> openContacts()
             else -> launchAppByKey(target)
         }
