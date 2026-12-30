@@ -195,7 +195,7 @@ try:
     def clear_menu(label):
         page=dump("current-notices")
         node(page,label="Clear")
-        if label=="Clear current notice":
+        if label=="Current notice":
             # Inject Android SOFT_LEFT to exercise the F21 screen's mapped
             # clear-menu path. Physical scanCode routing has pure unit tests.
             shell("input","keyevent","1")
@@ -204,7 +204,9 @@ try:
         wait_panel()
         menu=dump("current-clear-menu")
         node(menu,label=label)
-        if label=="Clear current notice":
+        assert node(menu,rid="notices_menu_current").get("focused")=="true"
+        assert_home_record(main)
+        if label=="Current notice":
             # Real dialog DPAD-center behavior, not an injected physical F21 scan code.
             shell("input","keyevent","23")
         else:
@@ -237,7 +239,7 @@ try:
         notices=dump("15-notice-focus-retry")
         focus=[n for n in notices.iter("node") if n.get("focused")=="true"]
     assert any("Ongoing_fixture" in n.get("content-desc","") for n in focus), focus
-    clear_menu("Clear current notice")
+    clear_menu("Current notice")
     hidden=dump("16-ongoing-hidden-locally")
     assert "Ongoing_fixture" not in titles(hidden), titles(hidden)
     assert system_has_fixture(1), "Launcher incorrectly canceled ongoing Android notification"
@@ -260,14 +262,27 @@ try:
     page=dump("19-menu-before-cancel")
     tap(node(page,label="Clear"));wait_panel()
     menu=dump("19-clear-menu")
-    node(menu,label="Clear current notice")
-    node(menu,label="Clear all notices")
+    node(menu,label="Current notice")
+    node(menu,label="All notices")
     shell("input","keyevent","4");wait_panel()
     assert_home_record(main)
     assert system_has_fixture(1) and system_has_fixture(2)
-    clear_menu("Clear all notices")
+    clear_menu("All notices")
     confirmed=dump("19-notice-confirm-all")
-    tap(node(confirmed,rid="button1"));wait_panel()
+    assert node(confirmed,rid="notices_menu_cancel").get("focused")=="true"
+    node(confirmed,label="Clear all?")
+    assert_home_record(main)
+    shell("input","keyevent","4");wait_panel()
+    parent_menu=dump("19-confirm-back-scope")
+    assert node(parent_menu,rid="notices_menu_all").get("focused")=="true"
+    assert system_has_fixture(1) and system_has_fixture(2)
+    shell("input","keyevent","23");wait_panel()
+    confirmed=dump("19-confirm-again")
+    assert node(confirmed,rid="notices_menu_cancel").get("focused")=="true"
+    shell("input","keyevent","20");wait_panel()
+    confirmed=dump("19-confirm-focused")
+    assert node(confirmed,rid="notices_menu_confirm").get("focused")=="true"
+    shell("input","keyevent","23");wait_panel()
     empty=dump("20-notices-cleared")
     assert not any(n.get("text") in {"SmokeNotice1","SmokeNotice2","Ongoing_fixture","Ordinary_fixture"} for n in empty.iter("node"))
     assert system_has_fixture(1), "Ongoing fixture was canceled by clear-all"
@@ -338,8 +353,16 @@ try:
     assert center.get("content-desc")=="打开" and center.get("clickable")=="true", center.attrib
     tap(node(zh_notice,label="清除"));wait_panel()
     clear=dump("32-zh-clear-menu")
-    node(clear,label="清除当前通知")
-    node(clear,label="清除全部通知")
+    node(clear,label="当前通知")
+    node(clear,label="全部通知")
+    assert node(clear,rid="notices_menu_current").get("focused")=="true"
+    tap(node(clear,rid="notices_menu_all"));wait_panel()
+    zh_confirm=dump("32-zh-clear-confirm")
+    node(zh_confirm,label="全部清除？")
+    assert node(zh_confirm,rid="notices_menu_cancel").get("focused")=="true"
+    shell("input","keyevent","4");wait_panel()
+    zh_parent=dump("32-zh-clear-parent")
+    node(zh_parent,label="全部通知")
     shell("input","keyevent","4");wait_panel()
     assert_home_record(zh_main)
     shell("input","keyevent","4");wait_panel()

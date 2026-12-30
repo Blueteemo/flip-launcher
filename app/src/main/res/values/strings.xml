@@ -162,8 +162,8 @@
 
     <!-- Notices empty state / confirmations -->
     <string name="notices_empty">No notices</string>
-    <string name="notices_dismiss_all_title">Dismiss all notices?</string>
-    <string name="notices_dismiss_all_confirm">Dismiss All</string>
+    <string name="notices_dismiss_all_title">Clear all?</string>
+    <string name="notices_dismiss_all_confirm">Confirm</string>
     <string name="notices_dismiss_all_cancel">Cancel</string>
 
     <!-- Icon packs -->
@@ -231,8 +231,8 @@
     <string name="cc_profile_default">Profile default</string>
     <string name="softkey_confirm">Confirm</string>
     <string name="softkey_enable">Enable</string>
-    <string name="notices_clear_current">Clear current notice</string>
-    <string name="notices_clear_all">Clear all notices</string>
+    <string name="notices_clear_current">Current notice</string>
+    <string name="notices_clear_all">All notices</string>
     <string name="notices_nothing_to_clear">No notice to clear</string>
     <string name="notices_clear_changed">Notice changed or is unavailable</string>
     <string name="notices_hidden_here">%1$d ongoing notice(s) hidden here</string>

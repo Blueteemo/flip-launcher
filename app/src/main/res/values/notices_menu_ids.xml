@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="notices_menu_current" type="id" />
+    <item name="notices_menu_all" type="id" />
+    <item name="notices_menu_cancel" type="id" />
+    <item name="notices_menu_confirm" type="id" />
+</resources>

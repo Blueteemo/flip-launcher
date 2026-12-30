@@ -162,8 +162,8 @@
 
     <!-- Notices empty state / confirmations -->
     <string name="notices_empty">没有通知</string>
-    <string name="notices_dismiss_all_title">要清除所有通知吗？</string>
-    <string name="notices_dismiss_all_confirm">全部清除</string>
+    <string name="notices_dismiss_all_title">全部清除？</string>
+    <string name="notices_dismiss_all_confirm">确定</string>
     <string name="notices_dismiss_all_cancel">取消</string>
 
     <!-- Icon packs -->
@@ -231,8 +231,8 @@
     <string name="cc_profile_default">恢复机型默认</string>
     <string name="softkey_confirm">确定</string>
     <string name="softkey_enable">开启</string>
-    <string name="notices_clear_current">清除当前通知</string>
-    <string name="notices_clear_all">清除全部通知</string>
+    <string name="notices_clear_current">当前通知</string>
+    <string name="notices_clear_all">全部通知</string>
     <string name="notices_nothing_to_clear">没有可清除的通知</string>
     <string name="notices_clear_changed">通知已变化，请重试</string>
     <string name="notices_hidden_here">已在此隐藏 %1$d 条常驻通知</string>

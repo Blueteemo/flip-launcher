@@ -5,6 +5,8 @@ import com.flipos.launcher.R
 import android.content.ComponentName
 import android.content.ContextWrapper
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.LayerDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -29,7 +31,9 @@ import android.provider.Settings
 import android.view.KeyEvent
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
+import androidx.activity.OnBackPressedCallback
+import android.view.ViewGroup
+import android.text.TextUtils
 import com.flipos.launcher.data.NoticeItem
 import com.flipos.launcher.data.NotificationStore
 import com.flipos.launcher.service.NotificationCountService
@@ -48,6 +52,11 @@ class NoticesActivity : BaseListActivity() {
         super.onCreate(savedInstanceState)
         content = NoticesContent(this, titleView, listView, softKeys, findViewById(R.id.empty_view),
             embedded = false, dismiss = { finish() }, back = { finish() })
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (!content.cancelMenu()) finish()
+            }
+        })
     }
 
     override fun onResume() {
@@ -55,6 +64,8 @@ class NoticesActivity : BaseListActivity() {
         if (!isRecreatingForAccent) content.resume()
     }
     override fun onPause() { content.pause(); super.onPause() }
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        (::content.isInitialized && content.menuKey(event)) || super.dispatchKeyEvent(event)
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
         content.keyDown(keyCode) || super.onKeyDown(keyCode, event)
 }
@@ -72,6 +83,17 @@ private class NoticesContent(
 ) : ContextWrapper(activity) {
     private val adapter = NoticeRowAdapter(onClick = { openNotice(it) })
     private var active = false
+    private enum class MenuStage { SCOPE, CONFIRM }
+    private var menuStage: MenuStage? = null
+    private var menuOverlay: FrameLayout? = null
+    private var menuRows = emptyList<TextView>()
+    private var menuSelection = 0
+    private var menuCurrent: NoticeItem? = null
+    private var menuAll = emptyList<NoticeItem>()
+    private var parentScope = false
+    private var previousListFocus: View? = null
+    private var previousFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+    private var previousAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
     private val f21 get() = F21HomeKeys.enabled(Build.MODEL, LauncherPrefs(activity).getKeyProfile())
     private val storeListener: () -> Unit = { activity.runOnUiThread { if (active && !activity.isDestroyed) refresh() } }
 
@@ -112,6 +134,7 @@ private class NoticesContent(
 
     fun pause() {
         active = false
+        closeMenu()
         NotificationStore.removeListener(storeListener)
     }
 
@@ -120,7 +143,7 @@ private class NoticesContent(
 
     private fun focusFirst() {
         listView.post {
-            if (!active) return@post
+            if (!active || menuStage != null) return@post
             val focused = listView.focusedChild
             if (focused != null && listView.getChildAdapterPosition(focused) != RecyclerView.NO_POSITION) return@post
             val lm = listView.layoutManager ?: return@post
@@ -136,14 +159,15 @@ private class NoticesContent(
     private fun refresh() {
         val items = NotificationStore.items
         val granted = isNotificationAccessGranted()
-        softKeys.setCenterActionLabel(when {
+        if (menuStage == null) softKeys.setCenterActionLabel(when {
             !granted -> getString(R.string.softkey_enable)
             items.isNotEmpty() -> getString(R.string.softkey_open)
             else -> null
         }, hideOnF21 = granted && items.isNotEmpty())
         titleView.text = getString(R.string.title_notices, items.size)
         adapter.submit(items)
-        softKeys.setVisibleSidesEnabled(granted && items.isNotEmpty(), !f21 && granted && items.isNotEmpty() || f21)
+        if (menuStage == null)
+            softKeys.setVisibleSidesEnabled(granted && items.isNotEmpty(), !f21 && granted && items.isNotEmpty() || f21)
         if (items.isEmpty()) {
             emptyView.text = getString(
                 if (isNotificationAccessGranted()) R.string.notices_empty else R.string.notices_access_required,
@@ -233,27 +257,192 @@ private class NoticesContent(
             Toast.makeText(this, R.string.notices_nothing_to_clear, Toast.LENGTH_SHORT).show()
             return
         }
-        AlertDialog.Builder(activity)
-            .setTitle(R.string.notices_dismiss_all_title)
-            .setPositiveButton(R.string.notices_dismiss_all_confirm) { _, _ -> clearItems(selected) }
-            .setNegativeButton(R.string.notices_dismiss_all_cancel, null)
-            .show()
+        menuAll = selected
+        parentScope = menuStage == MenuStage.SCOPE
+        renderMenu(MenuStage.CONFIRM, 0)
     }
 
     fun showClearMenu() {
         if (!isNotificationAccessGranted() || NotificationStore.items.isEmpty()) return
-        val selected = adapter.itemAt(focusedPosition())
-        val dialog = AlertDialog.Builder(activity)
-            .setTitle(R.string.softkey_dismiss)
-            .setItems(arrayOf(getString(R.string.notices_clear_current), getString(R.string.notices_clear_all))) { _, which ->
-                if (which == 0) clearItems(listOfNotNull(selected)) else dismissAll()
-            }.create()
-        dialog.setOnShowListener {
-            dialog.listView.isFocusableInTouchMode = true
-            dialog.listView.requestFocusFromTouch()
-            dialog.listView.setSelection(0)
+        if (menuStage != null) { selectMenu(); return }
+        menuCurrent = adapter.itemAt(focusedPosition())
+        renderMenu(MenuStage.SCOPE, 0)
+    }
+
+    /** A real in-window, left-anchored continuation of the wallpaper softkey
+     * material. No platform Dialog, separate window or fullscreen dim. */
+    private fun renderMenu(stage: MenuStage, selected: Int) {
+        val host = listView.parent as? FrameLayout ?: return
+        val scale = resources.displayMetrics.widthPixels.coerceAtLeast(1) / 480f
+        fun px(value: Int) = (value * scale).toInt().coerceAtLeast(1)
+        if (menuStage == null) {
+            previousListFocus = listView.focusedChild
+            previousFocusability = listView.descendantFocusability
+            previousAccessibility = listView.importantForAccessibility
+            listView.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            listView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
-        dialog.show()
+        menuOverlay?.let(host::removeView)
+        menuStage = stage
+        menuSelection = selected
+        val overlay = FrameLayout(activity).apply {
+            isClickable = true
+            setOnClickListener { cancelMenu() }
+        }
+        val sheet = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            isClickable = true
+            // Same footer material over a quiet underlay so notification
+            // text scrolling behind the strip never competes with its rows.
+            background = LayerDrawable(arrayOf(
+                ColorDrawable(0xC0141820.toInt()),
+                androidx.core.content.ContextCompat.getDrawable(activity, R.drawable.bg_f21_softkey_material)!!
+            ))
+            setPadding(0, px(4), 0, px(2))
+        }
+        // All labels fit in the left half-width; increase only for long locale
+        // strings if font scaling requires it. No touch target below 35px.
+        fun text(label: String, size: Float) = TextView(activity).apply {
+            this.text = label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
+            setTextColor(0xFFF4F7FC.toInt())
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            includeFontPadding = false
+            setPadding(px(17), 0, px(12), 0)
+        }
+        if (stage == MenuStage.CONFIRM) {
+            sheet.addView(text(getString(R.string.notices_dismiss_all_title), 15f),
+                LinearLayout.LayoutParams(-1, px(32)))
+        }
+        val labels = if (stage == MenuStage.SCOPE)
+            listOf(R.string.notices_clear_current, R.string.notices_clear_all)
+        else listOf(R.string.notices_dismiss_all_cancel, R.string.notices_dismiss_all_confirm)
+        val ids = if (stage == MenuStage.SCOPE)
+            listOf(R.id.notices_menu_current, R.id.notices_menu_all)
+        else listOf(R.id.notices_menu_cancel, R.id.notices_menu_confirm)
+        val rows = ArrayList<TextView>(2)
+        val stripes = ArrayList<View>(2)
+        labels.forEachIndexed { index, resource ->
+            val line = FrameLayout(activity)
+            val stripe = View(activity).apply { setBackgroundColor(0xFF50CDFA.toInt()); visibility = View.INVISIBLE }
+            val label = text(getString(resource), 18f).apply {
+                id = ids[index]
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isClickable = true
+                setOnClickListener { menuSelection = index; selectMenu() }
+            }
+            rows.add(label)
+            stripes.add(stripe)
+            line.addView(label, FrameLayout.LayoutParams(-1, -1))
+            line.addView(stripe, FrameLayout.LayoutParams(px(3), px(26), Gravity.CENTER_VERTICAL or Gravity.START).apply {
+                marginStart = px(3)
+            })
+            sheet.addView(line, LinearLayout.LayoutParams(-1, px(44)))
+        }
+        menuRows = rows
+        rows.forEachIndexed { i, row ->
+            row.setOnFocusChangeListener { _, focused ->
+                if (focused) {
+                    menuSelection = i
+                    rows.forEachIndexed { j, other ->
+                        other.setTextColor(if (i == j) 0xFF50CDFA.toInt() else 0xFFF4F7FC.toInt())
+                        stripes[j].visibility = if (i == j) View.VISIBLE else View.INVISIBLE
+                    }
+                }
+            }
+        }
+        val widest = (rows.maxOf { it.paint.measureText(it.text.toString()) } + px(34)).toInt()
+        val width = maxOf(px(222), widest).coerceAtMost((resources.displayMetrics.widthPixels * .8f).toInt())
+        overlay.addView(sheet, FrameLayout.LayoutParams(width, -2, Gravity.BOTTOM or Gravity.START))
+        host.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        menuOverlay = overlay
+        if (f21) {
+            softKeys.setLabels(getString(R.string.softkey_back), getString(R.string.softkey_confirm),
+                getString(R.string.softkey_confirm))
+            softKeys.setOnLeftBackClick { cancelMenu() }
+            softKeys.setOnRightClick { selectMenu() }
+        } else {
+            softKeys.setLabels(getString(R.string.softkey_confirm), null, getString(R.string.softkey_back))
+            softKeys.setOnLeftClick { selectMenu() }
+            softKeys.setOnRightClick { cancelMenu() }
+        }
+        softKeys.setCenterActionLabel(getString(R.string.softkey_confirm), hideOnF21 = true)
+        softKeys.setOnCenterClick { selectMenu() }
+        softKeys.setVisibleSidesEnabled(true, true)
+        rows[selected].requestFocus()
+    }
+
+    private fun selectMenu() {
+        when (menuStage) {
+            MenuStage.SCOPE -> if (menuSelection == 0) {
+                val chosen = listOfNotNull(menuCurrent)
+                closeMenu()
+                clearItems(chosen)
+            } else dismissAll()
+            MenuStage.CONFIRM -> if (menuSelection == 0) cancelMenu() else {
+                val chosen = menuAll
+                closeMenu()
+                clearItems(chosen)
+            }
+            null -> Unit
+        }
+    }
+
+    fun cancelMenu(): Boolean {
+        if (menuStage == null) return false
+        if (menuStage == MenuStage.CONFIRM && parentScope) {
+            parentScope = false
+            menuAll = emptyList()
+            renderMenu(MenuStage.SCOPE, 1)
+        } else closeMenu()
+        return true
+    }
+
+    private fun closeMenu() {
+        val overlay = menuOverlay ?: return
+        (overlay.parent as? FrameLayout)?.removeView(overlay)
+        menuOverlay = null
+        menuStage = null
+        menuRows = emptyList()
+        menuCurrent = null
+        menuAll = emptyList()
+        parentScope = false
+        listView.descendantFocusability = previousFocusability
+        listView.importantForAccessibility = previousAccessibility
+        if (active) {
+            configureFooter()
+            refresh()
+            previousListFocus?.takeIf { it.parent === listView }?.requestFocus()
+            focusFirst()
+        }
+        previousListFocus = null
+    }
+
+    fun menuKey(event: KeyEvent): Boolean {
+        if (menuStage == null) return false
+        return when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    menuSelection = (menuSelection + if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) 1 else -1)
+                        .coerceIn(0, menuRows.lastIndex)
+                    menuRows[menuSelection].requestFocus()
+                }
+                true
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> true
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SOFT_LEFT -> {
+                if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) selectMenu()
+                true
+            }
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_SOFT_RIGHT -> {
+                if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) cancelMenu()
+                true
+            }
+            else -> false
+        }
     }
 
     fun keyDown(keyCode: Int): Boolean {
@@ -393,7 +582,7 @@ internal class NoticesScreen(
     }
     override fun save(out: Bundle) = Unit
     override fun close() {
-        if (closing || dismissed) return
+        if (closing || dismissed || content.cancelMenu()) return
         closing = true
         content.pause()
         if (active && prefs.isAnimationsEnabled() && motionContent.isLaidOut) {
@@ -410,6 +599,7 @@ internal class NoticesScreen(
     override fun key(event: KeyEvent): Boolean {
         if (closing) return true
         if (footer.dispatchF21MenuKeys(event)) return true
+        if (content.menuKey(event)) return true
         if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) {
             if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) content.openFocused()
             return true
