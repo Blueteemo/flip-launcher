@@ -2,7 +2,7 @@ name: Simplified Chinese launcher test
 
 on:
   push:
-    branches: [feature/zh-cn-hide-settings, feature/f21-control-center, feature/f21-home-overlay-prototype, feature/f21-overlay-visual-fixes, feature/f21-overlay-notices, feature/f21-english-compact, feature/f21-bc-approved, feature/f21-refinement-combined]
+    branches: [feature/zh-cn-hide-settings, feature/f21-control-center, feature/f21-home-overlay-prototype, feature/f21-overlay-visual-fixes, feature/f21-overlay-notices, feature/f21-english-compact, feature/f21-bc-approved, feature/f21-refinement-combined, feature/f21-local-clear-smoke]
   workflow_dispatch:
 
 permissions:
@@ -48,16 +48,21 @@ jobs:
           if-no-files-found: error
 
   overlay-emulator:
-    if: github.ref == 'refs/heads/feature/f21-refinement-combined'
-    needs: build
+    if: github.ref == 'refs/heads/feature/f21-local-clear-smoke'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Ensure exact production APK for smoke retry
+        run: |
+          git fetch --depth=1 origin 3c65d7c1a108d920c1c3c5291d913f4bc2ca6d20
+          git diff --exit-code FETCH_HEAD HEAD -- app gradle gradlew gradle.properties settings.gradle.kts
       - uses: actions/download-artifact@v4
         with:
           name: FlipLauncher-zhCN-test
           path: dist
+          github-token: ${{ github.token }}
+          run-id: 52818190708
       - name: Provision isolated Android 11 emulator
         shell: bash
         run: |
