@@ -151,9 +151,11 @@ try:
                 # 4 physical px on this 480-wide track is only about 3 levels.
                 mid=(x1+x2)//2
                 yy=(y1+y2)//2
-                shell("input","tap",str(mid),str(yy))
+                shell("input","swipe",str(mid-70),str(yy),str(mid),str(yy),"350")
+                time.sleep(.25)
                 first=int(shell("settings","get","system","screen_brightness").strip())
-                shell("input","tap",str(mid+4),str(yy))
+                shell("input","swipe",str(mid-70),str(yy),str(mid+4),str(yy),"350")
+                time.sleep(.25)
                 second=int(shell("settings","get","system","screen_brightness").strip())
                 assert 1 <= second-first <= 5, (mode,first,second)
                 shell("input","swipe",str(mid+4),str(yy),str(x2-1),str(yy),"350")
