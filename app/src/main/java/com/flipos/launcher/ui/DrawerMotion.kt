@@ -73,6 +73,17 @@ internal object DrawerMotion {
             }.start()
     }
 
+    /** Same-window dismissal: there is no Activity handoff to anticipate.
+     * Fade to fully transparent over the revealed Home content, then detach. */
+    fun exitOverlay(view: View, style: Style, detach: () -> Unit) {
+        view.animate().cancel()
+        view.animate().setUpdateListener(null)
+        view.animate().alpha(0f).scaleX(style.scale).scaleY(style.scale)
+            .translationX(style.offset(view.resources.displayMetrics.widthPixels))
+            .setDuration(EXIT_MS).setInterpolator(DecelerateInterpolator(1.5f))
+            .withEndAction { detach() }.start()
+    }
+
     fun reset(view: View) {
         view.animate().cancel()
         view.animate().setUpdateListener(null)

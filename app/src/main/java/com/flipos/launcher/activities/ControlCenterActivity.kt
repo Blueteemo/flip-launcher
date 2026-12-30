@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationManager
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -54,10 +55,57 @@ import kotlin.math.roundToInt
 /** Lightweight, keypad-first control panel. Only public Android APIs are used;
  * restricted system toggles delegate to Android settings/panels. */
 class ControlCenterActivity : AppCompatActivity() {
+    private lateinit var screen: ControlCenterScreen
+    private val cameraGrant = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (::screen.isInitialized) screen.onCameraGrant(granted)
+    }
+    private val btGrant = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (::screen.isInitialized) screen.onBluetoothGrant()
+    }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        screen = ControlCenterScreen(this, null, { cameraGrant.launch(it) }, { btGrant.launch(it) }) {
+            finishLegacy()
+        }
+        setContentView(screen.create(savedInstanceState))
+    }
+    private fun finishLegacy() {
+        super.finish()
+        val prefs = LauncherPrefs(this)
+        if (!prefs.isAnimationsEnabled() || F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()))
+            overridePendingTransition(0, 0)
+    }
+    override fun onResume() { super.onResume(); screen.resume() }
+    override fun onPause() { screen.pause(); super.onPause() }
+    override fun onDestroy() { screen.destroy(); super.onDestroy() }
+    override fun finish() { if (::screen.isInitialized) screen.close() else super.finish() }
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean =
+        (::screen.isInitialized && screen.closing) || super.dispatchTouchEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        (::screen.isInitialized && screen.key(event)) || super.dispatchKeyEvent(event)
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
+        (::screen.isInitialized && screen.keyDown(keyCode, event)) || super.onKeyDown(keyCode, event)
+}
+
+internal class ControlCenterScreen(
+    private val activity: AppCompatActivity,
+    private val embedded: EmbeddedPanelCallbacks?,
+    private val requestCamera: (String) -> Unit,
+    private val requestBluetooth: (String) -> Unit,
+    private val dismiss: () -> Unit,
+) : ContextWrapper(activity), LauncherPanel {
+    override val view: View get() = root
+    private val window get() = activity.window
+    private var destroyed = false
+    private var dismissed = false
+    private val isDestroyed get() = destroyed || activity.isDestroyed
+    private val isFinishing get() = dismissed || activity.isFinishing
+
     private lateinit var prefs: LauncherPrefs
     private lateinit var root: LinearLayout
     private lateinit var motionContent: LinearLayout
-    private var closing = false
+    override var closing = false
+        private set
     private lateinit var footer: SoftKeyBar
     private lateinit var brightness: Slider
     private lateinit var volume: Slider
@@ -79,11 +127,13 @@ class ControlCenterActivity : AppCompatActivity() {
     private val cm by lazy { getSystemService(Context.CAMERA_SERVICE) as? CameraManager }
     private val nm by lazy { getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager }
     private val audio by lazy { getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
-    private val cameraGrant = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    fun onCameraGrant(granted: Boolean) {
+        if (destroyed || dismissed) return
         if (granted) startTorchWatch()
         refreshStates()
     }
-    private val btGrant = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+    fun onBluetoothGrant() {
+        if (destroyed || dismissed) return
         refreshStates()
         openSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
     }
@@ -110,30 +160,33 @@ class ControlCenterActivity : AppCompatActivity() {
     private val secondary = 0xFFCCD1DA.toInt()
     private val blueEdge = 0xFF77C5FF.toInt()
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+    override fun create(saved: Bundle?): View {
+        val savedInstanceState = saved
         prefs = LauncherPrefs(this)
-        if (!prefs.isAnimationsEnabled()) theme.applyStyle(R.style.ThemeOverlay_FlipLauncher_NoAnimations, true)
+        if (embedded == null && !prefs.isAnimationsEnabled())
+            activity.theme.applyStyle(R.style.ThemeOverlay_FlipLauncher_NoAnimations, true)
         // Keep the native status icons, but extend the same cached wallpaper
         // material behind them. Content still starts below the genuine inset;
         // this removes the sharp strip of unblurred wallpaper seen on F21.
-        @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
-            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-        window.statusBarColor = Color.TRANSPARENT
+        if (embedded == null) {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            window.statusBarColor = Color.TRANSPARENT
+        }
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             fitsSystemWindows = false
             clipChildren = false
             clipToPadding = false
         }
-        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+        if (embedded != null) root.isClickable = true
+        else ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val status = insets.getInsets(WindowInsetsCompat.Type.statusBars())
             view.setPadding(status.left, status.top, status.right, 0)
             insets
         }
-        setContentView(root)
-        ViewCompat.requestApplyInsets(root)
+        if (embedded == null) root.post { ViewCompat.requestApplyInsets(root) }
         motionContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             // Clip only the animated content plane; stationary footer/status remain outside.
@@ -194,7 +247,7 @@ class ControlCenterActivity : AppCompatActivity() {
             // The common bar automatically swaps back/options for the F21.
             setLabels(getString(R.string.softkey_back), null, getString(R.string.softkey_options))
             setCenterPlainLabel(null)
-            setOnLeftBackClick { finish() }
+            setOnLeftBackClick { close() }
             setOnRightClick { showOptions() }
         }
         root.addView(footer, LinearLayout.LayoutParams(-1, -2))
@@ -205,16 +258,26 @@ class ControlCenterActivity : AppCompatActivity() {
         if (F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()) &&
             prefs.isAnimationsEnabled() && savedInstanceState == null) {
             DrawerMotion.prepare(motionContent, DrawerMotion.PANEL_STYLE)
+            if (embedded != null) {
+                motionContent.alpha = 0f
+                frost?.setOpacity(0f)
+            }
             motionContent.doOnPreDraw {
                 motionContent.postOnAnimation {
-                    if (!closing && active && !isDestroyed && !isFinishing) DrawerMotion.enter(motionContent)
+                    if (!closing && active && !isDestroyed && !isFinishing) {
+                        if (embedded != null) {
+                            embedded.enter()
+                            frost?.animateOpacity(1f, DrawerMotion.DURATION_MS)
+                        }
+                        DrawerMotion.enter(motionContent)
+                    }
                 }
             }
-        }
+        } else embedded?.enter()
+        return root
     }
 
-    override fun onResume() {
-        super.onResume()
+    override fun resume() {
         active = true
         brightnessGrantPending = false
         frost?.start()
@@ -223,23 +286,29 @@ class ControlCenterActivity : AppCompatActivity() {
         ticker.run()
     }
 
-    override fun onPause() {
+    override fun pause() {
         active = false
         if (closing) {
             // finish has already been requested during the motion's tail.
             // Do not cancel or reset its visible closing transform in onPause.
             if (!isFinishing) finishNow()
-        } else if (::motionContent.isInitialized) DrawerMotion.reset(motionContent)
+        } else if (::motionContent.isInitialized) {
+            DrawerMotion.reset(motionContent)
+            if (embedded != null) {
+                frost?.cancelOpacityAnimation()
+                frost?.setOpacity(1f)
+                embedded.enter()
+            }
+        }
         handler.removeCallbacks(ticker)
         frost?.stop()
         if (torchRegistered) runCatching { cm?.unregisterTorchCallback(torchCallback) }
         torchRegistered = false
         // A cached on/off state becomes stale when the listener isn't registered.
         torchOn = null
-        super.onPause()
     }
 
-    override fun finish() {
+    override fun close() {
         if (closing || isFinishing) return
         if (::motionContent.isInitialized && active && motionContent.isLaidOut &&
             F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()) && prefs.isAnimationsEnabled()) {
@@ -248,23 +317,28 @@ class ControlCenterActivity : AppCompatActivity() {
             // no tile/slider rebind should compete for their remaining frames.
             active = false
             handler.removeCallbacks(ticker)
-            DrawerMotion.exit(motionContent, DrawerMotion.PANEL_STYLE, ::finishNow)
+            embedded?.exit()
+            if (embedded != null) {
+                frost?.animateOpacity(0f, DrawerMotion.EXIT_MS)
+                DrawerMotion.exitOverlay(motionContent, DrawerMotion.PANEL_STYLE, ::finishNow)
+            } else DrawerMotion.exit(motionContent, DrawerMotion.PANEL_STYLE, ::finishNow)
         } else finishNow()
     }
 
     private fun finishNow() {
         if (isFinishing || isDestroyed) return
-        super.finish()
-        if (::prefs.isInitialized && (!prefs.isAnimationsEnabled() ||
-                F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()))) overridePendingTransition(0, 0)
+        dismissed = true
+        dismiss()
     }
 
-    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean =
-        closing || super.dispatchTouchEvent(event)
+    override fun save(out: Bundle) = Unit
 
-    override fun onDestroy() {
+    override fun destroy() {
+        if (destroyed) return
+        destroyed = true
         statusLoader.cancel()
-        super.onDestroy()
+        if (::motionContent.isInitialized) motionContent.animate().cancel()
+        frost?.cancelOpacityAnimation()
     }
 
     private data class Tile(val view: LinearLayout, val name: TextView, val state: TextView, val icon: ImageView) {
@@ -514,7 +588,7 @@ class ControlCenterActivity : AppCompatActivity() {
 
     private fun openBluetooth() {
         if (!hasBluetoothAccess() && Build.VERSION.SDK_INT >= 31)
-            btGrant.launch(Manifest.permission.BLUETOOTH_CONNECT)
+            requestBluetooth(Manifest.permission.BLUETOOTH_CONNECT)
         else openSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
     }
 
@@ -527,7 +601,7 @@ class ControlCenterActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT < 23 || cameraId == null) { unavailable(); return }
         if (!hasCameraAccess()) {
             Toast.makeText(this, R.string.cc_allow_torch, Toast.LENGTH_LONG).show()
-            cameraGrant.launch(Manifest.permission.CAMERA)
+            requestCamera(Manifest.permission.CAMERA)
             return
         }
         // Never pretend a control worked: the registered OS callback defines state.
@@ -627,7 +701,7 @@ class ControlCenterActivity : AppCompatActivity() {
     }
     private fun unavailable() { Toast.makeText(this, R.string.cc_action_failed, Toast.LENGTH_SHORT).show() }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    override fun key(event: KeyEvent): Boolean {
         if (closing) return true
         if (::footer.isInitialized && footer.dispatchF21MenuKeys(event)) return true
         // Capture directional events before Android geometric search on variable-sized cells.
@@ -653,18 +727,18 @@ class ControlCenterActivity : AppCompatActivity() {
             if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) focusViews[focus.index].performClick()
             return true
         }
-        return super.dispatchKeyEvent(event)
+        return false
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+    override fun keyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (event.repeatCount == 0) {
             val f21 = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())
             when (keyCode) {
-                KeyEvent.KEYCODE_SOFT_LEFT -> { if (f21) showOptions() else finish(); return true }
-                KeyEvent.KEYCODE_SOFT_RIGHT -> { if (f21) finish() else showOptions(); return true }
+                KeyEvent.KEYCODE_SOFT_LEFT -> { if (f21) showOptions() else close(); return true }
+                KeyEvent.KEYCODE_SOFT_RIGHT -> { if (f21) close() else showOptions(); return true }
                 KeyEvent.KEYCODE_MENU -> { showOptions(); return true }
             }
         }
-        return super.onKeyDown(keyCode, event)
+        return false
     }
 }

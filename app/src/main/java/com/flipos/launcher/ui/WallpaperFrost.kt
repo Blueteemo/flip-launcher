@@ -1,6 +1,8 @@
 package com.flipos.launcher.ui
 
 import android.app.WallpaperManager
+import android.animation.ValueAnimator
+import android.view.animation.DecelerateInterpolator
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -183,6 +185,28 @@ internal object WallpaperFrost {
         private var registered = false
         private var generation = 0
         private var appliedKey: FrostPixels.Key? = null
+        private var opacity = 1f
+        private var opacityAnimator: ValueAnimator? = null
+
+        fun setOpacity(value: Float) {
+            opacity = value.coerceIn(0f, 1f)
+            bar.background?.alpha = (opacity * 255f).toInt()
+        }
+
+        fun animateOpacity(target: Float, duration: Long) {
+            cancelOpacityAnimation()
+            opacityAnimator = ValueAnimator.ofFloat(opacity, target).apply {
+                this.duration = duration
+                interpolator = DecelerateInterpolator(1.5f)
+                addUpdateListener { setOpacity(it.animatedValue as Float) }
+                start()
+            }
+        }
+
+        fun cancelOpacityAnimation() {
+            opacityAnimator?.cancel()
+            opacityAnimator = null
+        }
         private val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) { if (active) refresh() }
         }
@@ -241,7 +265,9 @@ internal object WallpaperFrost {
 
         private fun applyBackdrop(bitmap: Bitmap, geometry: Screen, key: FrostPixels.Key?) {
             if (fullPanel) {
-                bar.background = Backdrop(bar, bitmap, geometry, drawer, panel = true)
+                bar.background = Backdrop(bar, bitmap, geometry, drawer, panel = true).apply {
+                    alpha = (opacity * 255f).toInt()
+                }
                 appliedKey = key
                 return
             }
@@ -279,7 +305,12 @@ internal object WallpaperFrost {
             canvas.restoreToCount(save)
         }
 
-        override fun setAlpha(alpha: Int) { photo.alpha = alpha; invalidateSelf() }
+        private val originalScrimAlpha = scrim.alpha
+        override fun setAlpha(alpha: Int) {
+            photo.alpha = alpha
+            scrim.alpha = originalScrimAlpha * alpha / 255
+            invalidateSelf()
+        }
         override fun setColorFilter(colorFilter: ColorFilter?) { photo.colorFilter = colorFilter; invalidateSelf() }
         @Deprecated("Deprecated in Android")
         override fun getOpacity(): Int = PixelFormat.TRANSLUCENT

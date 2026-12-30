@@ -111,12 +111,26 @@ def check_source():
             and "handoff.complete()" in motion
             and "if (isFinishing || isDestroyed) return" in drawer
             and "if (isFinishing || isDestroyed) return" in control
-            and "closing || super.dispatchTouchEvent(event)" in drawer
-            and "closing || super.dispatchTouchEvent(event)" in control
+            and "screen.closing) || super.dispatchTouchEvent(event)" in drawer
+            and "screen.closing) || super.dispatchTouchEvent(event)" in control
             and "homeRoot.postDelayed(afterHomeFirstFrame, 100L)" in main
             and "homeRoot.removeCallbacks(afterHomeFirstFrame)" in main
             and "textIfChanged" in main,
             "Window handoff must overlap visible exit motion, be one-shot and keep Home work light")
+    require("AppDrawerScreen(this, hooks" in main
+            and "ControlCenterScreen(this, hooks" in main
+            and "panelHost.addView(root" in main
+            and "panelHost.removeView(screen.view)" in main
+            and "panel?.let { return it.key(event)" in main
+            and "panel?.close() ?: openAppDrawer()" in main
+            and "DrawerMotion.exitOverlay(motionContent" in drawer
+            and "DrawerMotion.exitOverlay(motionContent" in control
+            and "withEndAction { detach() }" in motion
+            and "root.addView(footer" in control
+            and "frost?.animateOpacity" in control
+            and "AppDrawerActivity::class.java" in main
+            and "ControlCenterActivity::class.java" in main,
+            "Home overlay must use existing panel logic, same-window detach, fixed bars and legacy fallback")
     print(f"Source OK: {len(base)} default + {len(zh)} Simplified Chinese strings; {len(refs)} references; internal Settings and both launcher switch routes unchanged.")
 
 def parsed_xmltree(text):

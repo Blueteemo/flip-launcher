@@ -17,15 +17,21 @@ import android.provider.ContactsContract
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import android.view.ViewConfiguration
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.os.ConfigurationCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -33,6 +39,7 @@ import com.flipos.launcher.data.AppRepository
 import com.flipos.launcher.data.LauncherPrefs
 import com.flipos.launcher.data.NotificationCounts
 import com.flipos.launcher.ui.HomeRailAdapter
+import com.flipos.launcher.ui.DrawerMotion
 import com.flipos.launcher.ui.F21SoftKeyVisuals
 import com.flipos.launcher.ui.WallpaperFrost
 import com.flipos.launcher.ui.RailItem
@@ -65,6 +72,26 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rail: RecyclerView
     private lateinit var appMenuButton: ImageView
     private lateinit var homeRoot: View
+    private lateinit var panelHost: FrameLayout
+    private lateinit var homeClockContent: View
+    private lateinit var homeFooter: View
+    private var embeddedLayout = false
+    private var statusInsetLeft = 0
+    private var statusInsetTop = 0
+    private var statusInsetRight = 0
+    private var panel: LauncherPanel? = null
+    private var panelKind: String? = null
+    private var panelResumed = false
+    private var savedPanel: String? = null
+    private var savedPanelState: Bundle? = null
+    private var homeDescendantFocus = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+
+    private val panelCameraGrant = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        (panel as? ControlCenterScreen)?.onCameraGrant(granted)
+    }
+    private val panelBluetoothGrant = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        (panel as? ControlCenterScreen)?.onBluetoothGrant()
+    }
     private data class HomeDataStamp(val generation: Long, val shortcuts: List<String>,
         val left: String, val right: String)
     private var homeDataStamp: HomeDataStamp? = null
@@ -167,8 +194,38 @@ class MainActivity : AppCompatActivity() {
         if (!prefs.isAnimationsEnabled()) {
             theme.applyStyle(R.style.ThemeOverlay_FlipLauncher_NoAnimations, true)
         }
-        setContentView(R.layout.activity_main)
-        homeRoot = findViewById(R.id.home_root)
+        embeddedLayout = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())
+        if (embeddedLayout) {
+            // One fixed edge-to-edge content host. Insets are applied once to
+            // both Home and panel roots, keeping the real status icons visible.
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            panelHost = FrameLayout(this)
+            homeRoot = layoutInflater.inflate(R.layout.activity_main, panelHost, false).apply {
+                fitsSystemWindows = false
+            }
+            panelHost.addView(homeRoot)
+            setContentView(panelHost)
+            ViewCompat.setOnApplyWindowInsetsListener(panelHost) { _, insets ->
+                val status = insets.getInsets(WindowInsetsCompat.Type.statusBars())
+                statusInsetLeft = status.left
+                statusInsetTop = status.top
+                statusInsetRight = status.right
+                applyPanelInsets(homeRoot)
+                panel?.let { applyPanelInsets(it.view) }
+                insets
+            }
+            ViewCompat.requestApplyInsets(panelHost)
+            savedPanel = savedInstanceState?.getString(STATE_PANEL)
+            savedPanelState = savedInstanceState?.getBundle(STATE_PANEL_DATA)
+        } else {
+            setContentView(R.layout.activity_main)
+            homeRoot = findViewById(R.id.home_root)
+        }
+        homeClockContent = homeRoot.findViewById(R.id.home_clock_content)
+        homeFooter = homeRoot.findViewById(R.id.home_softkeys)
+        homeDescendantFocus = (homeRoot as ViewGroup).descendantFocusability
 
         clock = findViewById(R.id.clock)
         ampm = findViewById(R.id.ampm)
@@ -232,7 +289,9 @@ class MainActivity : AppCompatActivity() {
         // Back opens the app drawer; long-pressing it launches the configured app instead
         // (see onKeyDown/onKeyUp, which suppress this callback when a long-press fires).
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = openAppDrawer()
+            override fun handleOnBackPressed() {
+                panel?.close() ?: openAppDrawer()
+            }
         })
 
         updateClock()
@@ -275,8 +334,8 @@ class MainActivity : AppCompatActivity() {
         homeRoot.postDelayed(afterHomeFirstFrame, 100L)
         val f21 = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())
         appMenuButton.isFocusableInTouchMode = f21
-        homeRoot.isFocusable = f21
-        homeRoot.isFocusableInTouchMode = f21
+        homeRoot.isFocusable = f21 && panel == null
+        homeRoot.isFocusableInTouchMode = f21 && panel == null
         refreshHomeSoftKeyVisuals()
         if (F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())) {
             val controller = wallpaperFrost ?: WallpaperFrost.Controller(findViewById(R.id.home_softkeys), false)
@@ -286,7 +345,7 @@ class MainActivity : AppCompatActivity() {
             wallpaperFrost?.stop()
             wallpaperFrost = null
         }
-        focusAppMenu()
+        if (panel == null) focusAppMenu()
         NotificationCounts.addListener(notifListener)
         updateNotifSummary()
         val packages = NotificationCounts.packagesWithNotifications
@@ -298,11 +357,21 @@ class MainActivity : AppCompatActivity() {
         // theme overlays only apply at onCreate, so recreate to pick it up. Done last
         // (after registering the receiver/listener above) so onPause's matching
         // unregister calls below still have something to unregister.
-        if (prefs.getAccentColor() != appliedAccentColor) recreate()
+        if (prefs.getAccentColor() != appliedAccentColor || f21 != embeddedLayout) {
+            recreate()
+            return
+        }
+        val restore = savedPanel
+        if (restore != null) {
+            savedPanel = null
+            openEmbeddedPanel(restore, savedPanelState ?: Bundle())
+            savedPanelState = null
+        } else resumePanel()
     }
 
     override fun onPause() {
         homeResumed = false
+        pausePanel()
         homeRoot.removeCallbacks(afterHomeFirstFrame)
         pendingF21HomeKey = null
         resetF21DigitPress()
@@ -318,9 +387,20 @@ class MainActivity : AppCompatActivity() {
         // Persist the rail slot awaiting a pick so an in-progress shortcut
         // assignment survives a process death while the picker is foregrounded.
         outState.putInt(STATE_PENDING_INDEX, pendingIndex)
+        panelKind?.let { kind ->
+            outState.putString(STATE_PANEL, kind)
+            val state = Bundle()
+            panel?.save(state)
+            outState.putBundle(STATE_PANEL_DATA, state)
+        }
     }
 
     override fun onDestroy() {
+        panel?.let { p ->
+            pausePanel()
+            p.destroy()
+        }
+        panel = null
         resetF21DigitPress()
         loader.cancel()
         super.onDestroy()
@@ -421,6 +501,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun openAppDrawer() {
         val f21 = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())
+        if (f21 && embeddedLayout) {
+            openEmbeddedPanel(PANEL_DRAWER)
+            return
+        }
         startActivity(Intent(this, AppDrawerActivity::class.java))
         // F21 uses content-only fades. Never animate the entire Activity window.
         if (f21) overridePendingTransition(0, 0)
@@ -442,7 +526,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Highlight the "open app menu" button by default whenever Home is shown. */
     private fun focusAppMenu() = appMenuButton.post {
-        if (!appMenuButton.isFocused) appMenuButton.requestFocus()
+        if (panel == null && !appMenuButton.isFocused) appMenuButton.requestFocus()
     }
 
     private fun homeKeyTarget(right: Boolean): String = HomeSoftKeyTarget.resolve(
@@ -460,6 +544,10 @@ class MainActivity : AppCompatActivity() {
         when (target) {
             HomeSoftKeyTarget.NOTICES -> openNotifications()
             HomeSoftKeyTarget.CONTROL_CENTER -> {
+                if (embeddedLayout && F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())) {
+                    openEmbeddedPanel(PANEL_CONTROL)
+                    return
+                }
                 startActivity(Intent(this, ControlCenterActivity::class.java))
                 if (F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())) overridePendingTransition(0, 0)
             }
@@ -566,6 +654,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        panel?.let { return it.closing || super.dispatchTouchEvent(event) }
         if (event.actionMasked == MotionEvent.ACTION_DOWN && ::appMenuButton.isInitialized &&
             F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())) {
             val location = IntArray(2)
@@ -582,6 +671,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        panel?.let { return it.key(event) || super.dispatchKeyEvent(event) }
         if (::homeRoot.isInitialized && currentFocus == homeRoot &&
             F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()) &&
             event.action == KeyEvent.ACTION_DOWN) {
@@ -659,6 +749,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        panel?.let { return it.keyDown(keyCode, event) || super.onKeyDown(keyCode, event) }
         when (keyCode) {
             // Start typing a number anywhere on Home -> jump into the dialer.
             // The dialer is actually launched on key-up (see onKeyUp): launching
@@ -689,6 +780,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (panel != null) return super.onKeyUp(keyCode, event)
         when (keyCode) {
             // Launch the dialer on key-up (not key-down) so the physical key
             // event is fully consumed by Home before the dialer is focused,
@@ -718,6 +810,120 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ------------------------------------------------------ Embedded F21 panels
+
+    private fun applyPanelInsets(root: View) {
+        root.setPadding(statusInsetLeft, statusInsetTop, statusInsetRight, 0)
+    }
+
+    private fun animateHomeParts(show: Boolean, animated: Boolean = prefs.isAnimationsEnabled()) {
+        val alpha = if (show) 1f else 0f
+        val duration = if (show) DrawerMotion.EXIT_MS else DrawerMotion.DURATION_MS
+        listOf(rail, homeClockContent).forEach { part ->
+            part.animate().cancel()
+            if (animated) part.animate().alpha(alpha).setDuration(duration)
+                .setInterpolator(DecelerateInterpolator(1.5f)).start()
+            else part.alpha = alpha
+        }
+    }
+
+    private fun openEmbeddedPanel(kind: String, saved: Bundle? = null) {
+        if (!embeddedLayout || panel != null || !homeResumed) return
+        pendingF21HomeKey = null
+        resetF21DigitPress()
+        lateinit var screen: LauncherPanel
+        val hooks = EmbeddedPanelCallbacks(
+            enter = { animateHomeParts(false, saved == null && prefs.isAnimationsEnabled()) },
+            exit = { animateHomeParts(true) },
+            dismiss = { dismissEmbeddedPanel(screen) },
+        )
+        screen = when (kind) {
+            PANEL_DRAWER -> AppDrawerScreen(this, hooks, hooks.dismiss)
+            PANEL_CONTROL -> ControlCenterScreen(this, hooks, { panelCameraGrant.launch(it) },
+                { panelBluetoothGrant.launch(it) }, hooks.dismiss)
+            else -> return
+        }
+        panel = screen
+        panelKind = kind
+        // Keep the desktop measured, but prevent focus/touch/accessibility
+        // leakage through the transparent foreground page.
+        homeRoot.clearFocus()
+        (homeRoot as ViewGroup).descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        homeRoot.isFocusable = false
+        homeRoot.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        homeFooter.visibility = View.INVISIBLE
+        try {
+            val root = screen.create(saved)
+            applyPanelInsets(root)
+            panelHost.addView(root, FrameLayout.LayoutParams(-1, -1))
+            resumePanel()
+        } catch (failure: Exception) {
+            android.util.Log.e("FlipPanel", "Embedded panel failed, using legacy Activity", failure)
+            // Do not leave a partially attached overlay blocking Home.
+            val wasResumed = panelResumed
+            panelResumed = false
+            panel = null
+            panelKind = null
+            if (wasResumed) runCatching { screen.pause() }
+            runCatching { panelHost.removeView(screen.view) }
+            runCatching { screen.destroy() }
+            restoreHomeAfterPanel()
+            startActivity(Intent(this, if (kind == PANEL_DRAWER) AppDrawerActivity::class.java
+                else ControlCenterActivity::class.java))
+            overridePendingTransition(0, 0)
+        }
+    }
+
+    private fun resumePanel() {
+        val screen = panel ?: return
+        if (panelResumed) return
+        panelResumed = true
+        screen.resume()
+    }
+
+    private fun pausePanel() {
+        val screen = panel ?: return
+        if (!panelResumed) return
+        panelResumed = false
+        screen.pause()
+    }
+
+    private fun dismissEmbeddedPanel(screen: LauncherPanel) {
+        if (panel !== screen) return
+        val wasResumed = panelResumed
+        panelResumed = false
+        panel = null
+        panelKind = null
+        if (wasResumed) screen.pause()
+        panelHost.removeView(screen.view)
+        screen.destroy()
+        restoreHomeAfterPanel()
+    }
+
+    private fun restoreHomeAfterPanel() {
+        window.setBackgroundDrawableResource(R.drawable.bg_home_scrim)
+        animateHomeParts(true, false)
+        homeFooter.visibility = View.VISIBLE
+        (homeRoot as ViewGroup).descendantFocusability = homeDescendantFocus
+        homeRoot.isFocusable = true
+        homeRoot.isFocusableInTouchMode = true
+        homeRoot.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        // Changes made in the drawer must appear on the retained Home,
+        // without requiring an Activity onResume/reconstruction.
+        if (homeDataStamp != currentHomeStamp()) {
+            refreshShortcuts()
+            refreshLeftKeyLabel()
+            refreshRightKeyLabel()
+        }
+        focusAppMenu()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME))
+            panel?.let { dismissEmbeddedPanel(it) }
+    }
+
     // ------------------------------------------------------ Default launcher
 
     private fun isDefaultLauncher(): Boolean {
@@ -739,5 +945,9 @@ class MainActivity : AppCompatActivity() {
         private var defaultPromptShown = false
 
         private const val STATE_PENDING_INDEX = "pending_index"
+        private const val STATE_PANEL = "embedded_panel"
+        private const val STATE_PANEL_DATA = "embedded_panel_data"
+        private const val PANEL_DRAWER = "drawer"
+        private const val PANEL_CONTROL = "control"
     }
 }

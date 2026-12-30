@@ -5,6 +5,7 @@ import com.flipos.launcher.R
 import android.content.Intent
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.drawable.TransitionDrawable
@@ -58,6 +59,45 @@ import kotlin.math.min
  * the user pin an app to Home, hide it, or uninstall it.
  */
 class AppDrawerActivity : AppCompatActivity() {
+    private lateinit var screen: AppDrawerScreen
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        screen = AppDrawerScreen(this, null) { finishLegacy() }
+        setContentView(screen.create(savedInstanceState))
+    }
+    private fun finishLegacy() {
+        super.finish()
+        if (F21HomeKeys.enabled(Build.MODEL, LauncherPrefs(this).getKeyProfile())) overridePendingTransition(0, 0)
+    }
+    override fun onResume() { super.onResume(); screen.resume() }
+    override fun onPause() { screen.pause(); super.onPause() }
+    override fun onDestroy() { screen.destroy(); super.onDestroy() }
+    override fun onSaveInstanceState(outState: Bundle) { screen.save(outState); super.onSaveInstanceState(outState) }
+    override fun finish() { if (::screen.isInitialized) screen.close() else super.finish() }
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean =
+        (::screen.isInitialized && screen.closing) || super.dispatchTouchEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        (::screen.isInitialized && screen.key(event)) || super.dispatchKeyEvent(event)
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
+        (::screen.isInitialized && screen.keyDown(keyCode, event)) || super.onKeyDown(keyCode, event)
+}
+
+/** One implementation serves both the internal Home surface and the old Activity. */
+internal class AppDrawerScreen(
+    private val activity: AppCompatActivity,
+    private val embedded: EmbeddedPanelCallbacks?,
+    private val dismiss: () -> Unit,
+) : ContextWrapper(activity), LauncherPanel {
+    override lateinit var view: View
+        private set
+    private val window get() = activity.window
+    private val layoutInflater get() = activity.layoutInflater
+    private var destroyed = false
+    private var dismissed = false
+    private val isDestroyed get() = destroyed || activity.isDestroyed
+    private val isFinishing get() = dismissed || activity.isFinishing
+
 
     private lateinit var prefs: LauncherPrefs
     private lateinit var grid: RecyclerView
@@ -78,7 +118,8 @@ class AppDrawerActivity : AppCompatActivity() {
     private var boundOnce = false
     private var inputReady = false
     private lateinit var motionContent: View
-    private var closing = false
+    override var closing = false
+        private set
     private var resumedForMotion = false
     private var animateEntry = false
     private var backgroundTransition: TransitionDrawable? = null
@@ -108,24 +149,28 @@ class AppDrawerActivity : AppCompatActivity() {
 
     private val loader = BackgroundLoader()
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+    override fun create(saved: Bundle?): View {
+        val savedInstanceState = saved
         prefs = LauncherPrefs(this)
         AppRepository.startCatalogMonitor(this)
         focusKey = savedInstanceState?.getString(STATE_FOCUS_KEY) ?: focusKey
         val accent = prefs.getAccentColor()
         appliedAccentColor = accent
-        if (accent.themeOverlayRes != 0) theme.applyStyle(accent.themeOverlayRes, true)
-        if (!prefs.isAnimationsEnabled()) {
-            theme.applyStyle(R.style.ThemeOverlay_FlipLauncher_NoAnimations, true)
+        if (embedded == null) {
+            if (accent.themeOverlayRes != 0) activity.theme.applyStyle(accent.themeOverlayRes, true)
+            if (!prefs.isAnimationsEnabled()) activity.theme.applyStyle(R.style.ThemeOverlay_FlipLauncher_NoAnimations, true)
         }
-        setContentView(R.layout.activity_app_drawer)
+        view = layoutInflater.inflate(R.layout.activity_app_drawer, null)
+        if (embedded != null) {
+            view.fitsSystemWindows = false
+            view.isClickable = true
+        }
 
-        motionContent = findViewById(R.id.drawer_content)
-        grid = findViewById(R.id.apps_grid)
-        titleView = findViewById(R.id.title)
-        softKeys = findViewById(R.id.soft_keys)
-        pageIndicator = findViewById(R.id.page_indicator)
+        motionContent = view.findViewById(R.id.drawer_content)
+        grid = view.findViewById(R.id.apps_grid)
+        titleView = view.findViewById(R.id.title)
+        softKeys = view.findViewById(R.id.soft_keys)
+        pageIndicator = view.findViewById(R.id.page_indicator)
         pageIndicator.animateChanges = prefs.isAnimationsEnabled()
         animateEntry = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()) &&
             prefs.isAnimationsEnabled() && savedInstanceState == null
@@ -136,6 +181,12 @@ class AppDrawerActivity : AppCompatActivity() {
             }
             pageIndicator.animateChanges = false
             DrawerMotion.prepare(motionContent, DrawerMotion.DRAWER_STYLE)
+            // Do not show a half-populated grid over Home while waiting for
+            // measurement. Its first real frame starts the content crossfade.
+            if (embedded != null) motionContent.alpha = 0f
+        } else if (embedded != null) {
+            window.setBackgroundDrawableResource(R.color.kai_overlay)
+            embedded.enter()
         }
 
         // The window shows the wallpaper through a translucent overlay (see
@@ -181,9 +232,10 @@ class AppDrawerActivity : AppCompatActivity() {
 
         softKeys.setLabels(null, null, getString(R.string.softkey_options))
         refreshDrawerCenterLabel()
-        softKeys.setOnLeftBackClick { finish() }
+        softKeys.setOnLeftBackClick { close() }
         softKeys.setOnCenterClick { openFocused() }
         softKeys.setOnRightClick { optionsForFocused() }
+        return view
     }
 
     private fun refreshDrawerCenterLabel() {
@@ -194,13 +246,12 @@ class AppDrawerActivity : AppCompatActivity() {
             invisibleActionLabel = if (f21) openLabel else null)
     }
 
-    override fun onResume() {
-        super.onResume()
+    override fun resume() {
         resumedForMotion = true
         refreshDrawerCenterLabel()
         softKeys.refreshKeyProfile()
         if (prefs.getAccentColor() != appliedAccentColor) {
-            recreate()
+            activity.recreate()
             return
         }
         // Icon size may have changed in Settings while backgrounded; push it to
@@ -248,7 +299,7 @@ class AppDrawerActivity : AppCompatActivity() {
         }
     }
 
-    override fun finish() {
+    override fun close() {
         if (closing || isFinishing) return
         if (::motionContent.isInitialized && resumedForMotion && inputReady &&
             F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()) && prefs.isAnimationsEnabled()) {
@@ -261,21 +312,19 @@ class AppDrawerActivity : AppCompatActivity() {
                 window.setBackgroundDrawable(it)
                 it.startTransition(DrawerMotion.EXIT_MS.toInt())
             }
-            DrawerMotion.exit(motionContent, DrawerMotion.DRAWER_STYLE, ::finishNow)
+            embedded?.exit()
+            if (embedded != null) DrawerMotion.exitOverlay(motionContent, DrawerMotion.DRAWER_STYLE, ::finishNow)
+            else DrawerMotion.exit(motionContent, DrawerMotion.DRAWER_STYLE, ::finishNow)
         } else finishNow()
     }
 
     private fun finishNow() {
         if (isFinishing || isDestroyed) return
-        super.finish()
-        if (::prefs.isInitialized && F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()))
-            overridePendingTransition(0, 0)
+        dismissed = true
+        dismiss()
     }
 
-    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean =
-        closing || super.dispatchTouchEvent(event)
-
-    override fun onPause() {
+    override fun pause() {
         resumedForMotion = false
         animateEntry = false
         if (closing) {
@@ -289,23 +338,24 @@ class AppDrawerActivity : AppCompatActivity() {
                 backgroundTransition = null
             }
             if (::pageIndicator.isInitialized) pageIndicator.animateChanges = prefs.isAnimationsEnabled()
+            embedded?.enter()
         }
         wallpaperFrost?.stop()
         pendingConfirmKey = null
         if (receiverRegistered) unregisterReceiver(packageReceiver)
         receiverRegistered = false
-        super.onPause()
     }
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        outState.putString(STATE_FOCUS_KEY, focusKey)
-        super.onSaveInstanceState(outState)
+    override fun save(out: Bundle) {
+        out.putString(STATE_FOCUS_KEY, focusKey)
     }
 
-    override fun onDestroy() {
+    override fun destroy() {
+        if (destroyed) return
+        destroyed = true
         clearPendingAttach()
         loader.cancel()
-        super.onDestroy()
+        if (::motionContent.isInitialized) motionContent.animate().cancel()
     }
 
     /** Swap layout manager/adapter to match the current Launcher Settings choice. */
@@ -454,6 +504,11 @@ class AppDrawerActivity : AppCompatActivity() {
                     motionContent.postOnAnimation {
                         if (!closing && resumedForMotion && !isDestroyed && !isFinishing) {
                             backgroundTransition?.startTransition(DrawerMotion.DURATION_MS.toInt())
+                            if (embedded != null) {
+                                embedded.enter()
+                                // Full content reveal accompanies the outgoing
+                                // Home content, keeping both planes continuous.
+                            }
                             DrawerMotion.enter(motionContent)
                         }
                         pageIndicator.animateChanges = prefs.isAnimationsEnabled()
@@ -714,7 +769,7 @@ class AppDrawerActivity : AppCompatActivity() {
 
     // ----------------------------------------------------------- Key handling
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    override fun key(event: KeyEvent): Boolean {
         if (closing) return true
         if (::softKeys.isInitialized && softKeys.dispatchF21MenuKeys(event)) return true
         if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) {
@@ -742,14 +797,14 @@ class AppDrawerActivity : AppCompatActivity() {
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)) {
             if (event.action == KeyEvent.ACTION_DOWN && inputReady) {
                 pendingConfirmKey = null
-                onKeyDown(event.keyCode, event)
+                keyDown(event.keyCode, event)
             }
             return true
         }
-        return super.dispatchKeyEvent(event)
+        return false
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+    override fun keyDown(keyCode: Int, event: KeyEvent): Boolean {
         // Guard auto-repeat only for keys that must act once per press (launching
         // an app, soft-key actions). Movement keys intentionally honor auto-repeat
         // so holding the D-pad rolls through the grid/list and picks up speed.
@@ -774,10 +829,10 @@ class AppDrawerActivity : AppCompatActivity() {
             // stopping at a row edge; the list has no columns to move between.
             KeyEvent.KEYCODE_DPAD_RIGHT -> { if (!listMode) { moveFocusByColumn(step); return true } }
             KeyEvent.KEYCODE_DPAD_LEFT -> { if (!listMode) { moveFocusByColumn(-step); return true } }
-            KeyEvent.KEYCODE_SOFT_LEFT -> { finish(); return true }
+            KeyEvent.KEYCODE_SOFT_LEFT -> { close(); return true }
             KeyEvent.KEYCODE_SOFT_RIGHT, KeyEvent.KEYCODE_MENU -> { optionsForFocused(); return true }
         }
-        return super.onKeyDown(keyCode, event)
+        return false
     }
 
     private fun isRepeatGuardedKey(keyCode: Int): Boolean = when (keyCode) {

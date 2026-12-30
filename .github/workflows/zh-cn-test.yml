@@ -2,7 +2,7 @@ name: Simplified Chinese launcher test
 
 on:
   push:
-    branches: [feature/zh-cn-hide-settings, feature/f21-control-center]
+    branches: [feature/zh-cn-hide-settings, feature/f21-control-center, feature/f21-home-overlay-prototype]
   workflow_dispatch:
 
 permissions:
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/feature/zh-cn-hide-settings' || github.ref == 'refs/heads/feature/f21-control-center'
+    if: github.ref == 'refs/heads/feature/zh-cn-hide-settings' || github.ref == 'refs/heads/feature/f21-control-center' || github.ref == 'refs/heads/feature/f21-home-overlay-prototype'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
