@@ -611,7 +611,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** The KaiOS "Notices" action: our own list screen, not the system shade. */
-    private fun openNotifications() = startActivity(Intent(this, NoticesActivity::class.java))
+    private fun openNotifications() {
+        if (embeddedLayout && F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())) {
+            openEmbeddedPanel(PANEL_NOTICES)
+        } else startActivity(Intent(this, NoticesActivity::class.java))
+    }
 
     // ----------------------------------------------------------- Key handling
 
@@ -839,6 +843,7 @@ class MainActivity : AppCompatActivity() {
         )
         screen = when (kind) {
             PANEL_DRAWER -> AppDrawerScreen(this, hooks, hooks.dismiss)
+            PANEL_NOTICES -> NoticesScreen(this, hooks)
             PANEL_CONTROL -> ControlCenterScreen(this, hooks, { panelCameraGrant.launch(it) },
                 { panelBluetoothGrant.launch(it) }, hooks.dismiss)
             else -> return
@@ -868,8 +873,11 @@ class MainActivity : AppCompatActivity() {
             runCatching { panelHost.removeView(screen.view) }
             runCatching { screen.destroy() }
             restoreHomeAfterPanel()
-            startActivity(Intent(this, if (kind == PANEL_DRAWER) AppDrawerActivity::class.java
-                else ControlCenterActivity::class.java))
+            startActivity(Intent(this, when (kind) {
+                PANEL_DRAWER -> AppDrawerActivity::class.java
+                PANEL_NOTICES -> NoticesActivity::class.java
+                else -> ControlCenterActivity::class.java
+            }))
             overridePendingTransition(0, 0)
         }
     }
@@ -949,5 +957,6 @@ class MainActivity : AppCompatActivity() {
         private const val STATE_PANEL_DATA = "embedded_panel_data"
         private const val PANEL_DRAWER = "drawer"
         private const val PANEL_CONTROL = "control"
+        private const val PANEL_NOTICES = "notices"
     }
 }

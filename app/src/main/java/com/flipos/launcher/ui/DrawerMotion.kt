@@ -19,7 +19,7 @@ internal object DrawerMotion {
     const val EDGE_ALPHA = 0.45f
 
     enum class Style(val scale: Float, val offsetAt480: Float) {
-        FADE(1f, 0f), DRAWER(0.96f, 0f), PANEL(1f, 18f);
+        FADE(1f, 0f), DRAWER(0.96f, 0f), PANEL(1f, 18f), NOTICES(1f, -18f);
         fun offset(width: Int): Float = offsetAt480 * width.coerceAtLeast(1) / 480f
     }
 

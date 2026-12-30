@@ -3,6 +3,27 @@ package com.flipos.launcher.activities
 import com.flipos.launcher.R
 
 import android.content.ComponentName
+import android.content.ContextWrapper
+import android.graphics.Color
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.View
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.doOnPreDraw
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.flipos.launcher.data.LauncherPrefs
+import com.flipos.launcher.ui.DrawerMotion
+import com.flipos.launcher.ui.SoftKeyBar
+import com.flipos.launcher.ui.WallpaperFrost
+import com.flipos.launcher.ui.listItemAnimator
+import com.flipos.launcher.util.F21HomeKeys
+import com.flipos.launcher.util.F21LeftSoftPress
+import android.os.Build
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
@@ -22,18 +43,40 @@ import com.flipos.launcher.ui.NoticeRowAdapter
  */
 class NoticesActivity : BaseListActivity() {
 
-    private lateinit var adapter: NoticeRowAdapter
-    private lateinit var emptyView: TextView
-
-    private val storeListener: () -> Unit = { runOnUiThread { if (!isDestroyed) refresh() } }
+    private lateinit var content: NoticesContent
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        content = NoticesContent(this, titleView, listView, softKeys, findViewById(R.id.empty_view),
+            embedded = false, dismiss = { finish() })
+    }
 
-        adapter = NoticeRowAdapter(onClick = { openNotice(it) })
+    override fun onResume() {
+        super.onResume()
+        if (!isRecreatingForAccent) content.resume()
+    }
+    override fun onPause() { content.pause(); super.onPause() }
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
+        content.keyDown(keyCode) || super.onKeyDown(keyCode, event)
+}
+
+/** One notification store, one set of actions, used by both hosts. */
+private class NoticesContent(
+    private val activity: AppCompatActivity,
+    private val titleView: TextView,
+    private val listView: RecyclerView,
+    private val softKeys: SoftKeyBar,
+    private val emptyView: TextView,
+    private val embedded: Boolean,
+    private val dismiss: () -> Unit,
+) : ContextWrapper(activity) {
+    private val adapter = NoticeRowAdapter(onClick = { openNotice(it) })
+    private var active = false
+    private val storeListener: () -> Unit = { activity.runOnUiThread { if (active && !activity.isDestroyed) refresh() } }
+
+    init {
         listView.adapter = adapter
-        emptyView = findViewById(R.id.empty_view)
-
+        if (embedded) softKeys.setWallpaperBacked()
         softKeys.setLabels(
             getString(R.string.softkey_dismiss),
             getString(R.string.softkey_select),
@@ -44,9 +87,10 @@ class NoticesActivity : BaseListActivity() {
         softKeys.setOnRightClick { dismissAll() }
     }
 
-    override fun onResume() {
-        super.onResume()
-        if (isRecreatingForAccent) return
+    fun resume() {
+        if (active) return
+        active = true
+        softKeys.refreshKeyProfile()
         NotificationStore.addListener(storeListener)
         if (!isNotificationAccessGranted()) {
             Toast.makeText(this, R.string.notices_access_required, Toast.LENGTH_LONG).show()
@@ -54,9 +98,25 @@ class NoticesActivity : BaseListActivity() {
         refresh()
     }
 
-    override fun onPause() {
-        super.onPause()
+    fun pause() {
+        active = false
         NotificationStore.removeListener(storeListener)
+    }
+
+    private fun focusedPosition(): Int =
+        listView.focusedChild?.let { listView.getChildAdapterPosition(it) } ?: RecyclerView.NO_POSITION
+
+    private fun focusFirst() {
+        listView.post {
+            if (!active || listView.focusedChild != null) return@post
+            val lm = listView.layoutManager ?: return@post
+            for (i in 0 until lm.itemCount) {
+                val row = lm.findViewByPosition(i) ?: continue
+                if (embedded) row.isFocusableInTouchMode = true
+                if (row.isFocusable && row.requestFocus()) return@post
+            }
+            if (!embedded) listView.requestFocus()
+        }
     }
 
     private fun refresh() {
@@ -84,7 +144,7 @@ class NoticesActivity : BaseListActivity() {
         }
     }
 
-    private fun openFocused() {
+    fun openFocused() {
         // With no access there are no notices to open; make Select a shortcut to
         // the system screen where the user grants it.
         if (!isNotificationAccessGranted()) {
@@ -96,7 +156,7 @@ class NoticesActivity : BaseListActivity() {
 
     private fun openNotificationAccessSettings() {
         try {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         } catch (e: Exception) {
             Toast.makeText(this, R.string.toast_not_available, Toast.LENGTH_SHORT).show()
         }
@@ -112,17 +172,17 @@ class NoticesActivity : BaseListActivity() {
         // Only auto-dismiss notices the user could swipe away themselves; leave
         // ongoing/foreground ones (music, calls, downloads) in place.
         if (service?.isClearable(item.key) == true) service.dismiss(item.key)
-        finish()
+        dismiss()
     }
 
-    private fun dismissFocused() {
+    fun dismissFocused() {
         val item = adapter.itemAt(focusedPosition()) ?: return
         NotificationCountService.instance?.dismiss(item.key)
     }
 
     private fun dismissAll() {
         if (NotificationStore.items.isEmpty()) return
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(activity)
             .setTitle(R.string.notices_dismiss_all_title)
             .setPositiveButton(R.string.notices_dismiss_all_confirm) { _, _ ->
                 NotificationCountService.instance?.dismissAll()
@@ -131,11 +191,161 @@ class NoticesActivity : BaseListActivity() {
             .show()
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+    fun keyDown(keyCode: Int): Boolean {
         if (keyCode == KeyEvent.KEYCODE_SOFT_LEFT) {
             dismissFocused()
             return true
         }
-        return super.onKeyDown(keyCode, event)
+        return false
     }
+}
+
+internal class NoticesScreen(
+    private val activity: AppCompatActivity,
+    private val embedded: EmbeddedPanelCallbacks,
+) : LauncherPanel {
+    private lateinit var root: FrameLayout
+    private lateinit var controls: LinearLayout
+    private lateinit var motionContent: LinearLayout
+    private lateinit var material: View
+    private lateinit var frost: WallpaperFrost.Controller
+    private lateinit var content: NoticesContent
+    private lateinit var footer: SoftKeyBar
+    private val prefs = LauncherPrefs(activity)
+    private var active = false
+    private var dismissed = false
+    private val leftPress = F21LeftSoftPress()
+    override var closing = false
+        private set
+    override val view: View get() = root
+
+    override fun create(saved: Bundle?): View {
+        controls = LayoutInflater.from(activity).inflate(R.layout.activity_list, null) as LinearLayout
+        controls.fitsSystemWindows = false
+        controls.isClickable = true
+        val title: TextView = controls.findViewById(R.id.title)
+        val list: RecyclerView = controls.findViewById(R.id.list)
+        val empty: TextView = controls.findViewById(R.id.empty_view)
+        footer = controls.findViewById(R.id.soft_keys)
+        list.layoutManager = LinearLayoutManager(activity)
+        list.itemAnimator = if (prefs.isAnimationsEnabled()) listItemAnimator() else null
+        // Match the adjacent control panel heading, with identical material behind it.
+        val widthScale = activity.resources.displayMetrics.widthPixels.coerceAtLeast(1) / 480f
+        fun px(v: Int) = (v * widthScale).toInt().coerceAtLeast(1)
+        title.setBackgroundColor(Color.TRANSPARENT)
+        title.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        title.setPadding(px(22), 0, px(18), 0)
+        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 30 * widthScale * activity.resources.configuration.fontScale.coerceIn(.85f, 1.15f))
+        title.setTextColor(0xFFF4F7FC.toInt())
+        title.includeFontPadding = false
+        title.layoutParams.height = px(56)
+
+        // Existing shared list layout keeps its rows and footer; move only the
+        // title/list plane so neither native status icons nor soft keys animate.
+        motionContent = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+        }
+        val listFrame = controls.getChildAt(1)
+        val titleParams = title.layoutParams
+        val listParams = listFrame.layoutParams
+        controls.removeView(title)
+        controls.removeView(listFrame)
+        motionContent.addView(title, titleParams)
+        motionContent.addView(listFrame, listParams)
+        controls.addView(motionContent, 0, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val animate = prefs.isAnimationsEnabled() && saved == null
+        material = View(activity).apply {
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            alpha = if (animate) 0f else 1f
+        }
+        root = FrameLayout(activity).apply {
+            clipChildren = false
+            addView(material, FrameLayout.LayoutParams(-1, -1))
+            addView(controls, FrameLayout.LayoutParams(-1, -1))
+        }
+        frost = WallpaperFrost.Controller(material, true, fullPanel = true)
+        content = NoticesContent(activity, title, list, footer, empty, true, dismiss = { finishNow() })
+        if (animate) {
+            DrawerMotion.prepare(motionContent, DrawerMotion.Style.NOTICES)
+            motionContent.alpha = 0f
+            motionContent.doOnPreDraw {
+                motionContent.postOnAnimation {
+                    if (active && !closing && !dismissed) {
+                        embedded.enter()
+                        fadeMaterial(1f, DrawerMotion.DURATION_MS)
+                        DrawerMotion.enter(motionContent)
+                    }
+                }
+            }
+        } else embedded.enter()
+        return root
+    }
+
+    override fun applyInsets(left: Int, top: Int, right: Int) {
+        controls.setPadding(left, top, right, 0)
+    }
+
+    private fun fadeMaterial(alpha: Float, duration: Long) {
+        material.animate().cancel()
+        material.animate().alpha(alpha).setDuration(duration)
+            .setInterpolator(DecelerateInterpolator(1.5f)).start()
+    }
+
+    override fun resume() {
+        active = true
+        frost.start()
+        content.resume()
+    }
+    override fun pause() {
+        active = false
+        leftPress.reset()
+        content.pause()
+        frost.stop()
+        if (closing) finishNow()
+        else {
+            DrawerMotion.reset(motionContent)
+            material.animate().cancel()
+            material.alpha = 1f
+            embedded.enter()
+        }
+    }
+    override fun destroy() {
+        active = false
+        content.pause()
+        frost.stop()
+        motionContent.animate().cancel()
+        material.animate().cancel()
+    }
+    override fun save(out: Bundle) = Unit
+    override fun close() {
+        if (closing || dismissed) return
+        closing = true
+        content.pause()
+        if (active && prefs.isAnimationsEnabled() && motionContent.isLaidOut) {
+            embedded.exit()
+            fadeMaterial(0f, DrawerMotion.EXIT_MS)
+            DrawerMotion.exitOverlay(motionContent, DrawerMotion.Style.NOTICES, ::finishNow)
+        } else finishNow()
+    }
+    private fun finishNow() {
+        if (dismissed) return
+        dismissed = true
+        embedded.dismiss()
+    }
+    override fun key(event: KeyEvent): Boolean {
+        if (closing) return true
+        val action = F21HomeKeys.action(Build.MODEL, event.keyCode, event.scanCode, prefs.getKeyProfile())
+        if (leftPress.handle(action, event.action, event.repeatCount, event.isCanceled) { content.dismissFocused() })
+            return true
+        if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) {
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) content.openFocused()
+            return true
+        }
+        return false
+    }
+    override fun keyDown(keyCode: Int, event: KeyEvent): Boolean =
+        closing || content.keyDown(keyCode)
 }

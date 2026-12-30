@@ -104,10 +104,58 @@ try:
     shell("input","keyevent","4");wait_panel()
     assert_home_record(main)
     node(dump("09-home-after-system-back"),label="Quick controls")
+    # Left panel uses exactly the same retained Home window and public listener API.
+    home = dump("10-home-before-notices")
+    tap(node(home,label="Notices"));wait_panel()
+    assert_home_record(main)
+    notices = dump("11-notices-no-access")
+    node(notices,rid="empty_view")
+    shell("input","keyevent","4");wait_panel()
+    assert_home_record(main)
+    # Grant only on disposable emulator; never use on a physical phone.
+    shell("cmd","notification","allow_listener",PKG+"/com.flipos.launcher.service.NotificationCountService")
+    time.sleep(1)
+    shell("cmd","notification","post","-t","SmokeNotice1","smoke1","Example_body")
+    shell("cmd","notification","post","-t","SmokeNotice2","smoke2","Second_body")
+    time.sleep(1)
+    tap(node(dump("12-home-with-notices"),label="Notices"));wait_panel()
+    assert_home_record(main)
+    notices = dump("13-notices-with-rows")
+    node(notices,label="SmokeNotice1")
+    node(notices,label="SmokeNotice2")
+    # Shell notifications have no content intent: tapping must not clear them.
+    tap(node(notices,label="SmokeNotice2")); wait_panel()
+    assert_home_record(main)
+    node(dump("14-notice-without-intent"),label="SmokeNotice2")
+    shell("input","keyevent","20"); wait_panel()
+    notices=dump("15-notice-focus")
+    focus = [n for n in notices.iter("node") if n.get("focused") == "true"]
+    assert focus, "No focused notification row"
+    tap(node(notices,label="Dismiss"));wait_panel()
+    notices=dump("16-notice-dismiss-one")
+    titles={n.get("text") for n in notices.iter("node")}
+    assert len(titles.intersection({"SmokeNotice1","SmokeNotice2"}))==1, titles
+    tap(node(notices,label="Dismiss All"));wait_panel()
+    confirmed=dump("17-notice-confirm-all")
+    tap(node(confirmed,label="Dismiss All"));wait_panel()
+    empty=dump("18-notices-dismissed")
+    assert not any(n.get("text") in {"SmokeNotice1","SmokeNotice2"} for n in empty.iter("node"))
+    shell("input","keyevent","4");wait_panel()
+    assert_home_record(main)
+    home=dump("19-home-after-notices")
+    # Short no-audio A/B recording of right and left panel, same geometry.
+    recorder=subprocess.Popen([ADB,"shell","screenrecord","--size","480x640","--bit-rate","3000000","--time-limit","10","/sdcard/panel-smoke.mp4"])
+    time.sleep(1)
+    for label in ("Notices","Quick controls","Notices","Quick controls"):
+        tap(node(home,label=label));time.sleep(.65)
+        shell("input","keyevent","4");time.sleep(.55)
+        assert_home_record(main)
+    recorder.wait(timeout=15)
+    adb("pull","/sdcard/panel-smoke.mp4",str(OUT/"left-right-panels.mp4"))
     log = shell("logcat","-d")
     if "Embedded panel failed" in log or "FATAL EXCEPTION" in log:
         raise AssertionError("Legacy fallback or runtime crash occurred")
-    (OUT/"result.txt").write_text("PASS: drawer and control panels opened/closed in same MainActivity record for repeated cycles; drawer options and control focus paths reachable; system Back returns Home.\n"+main+"\n")
+    (OUT/"result.txt").write_text("PASS: drawer, control and notices panels opened/closed in same MainActivity record for repeated cycles; drawer options and control focus paths reachable; system Back returns Home.\n"+main+"\n")
 finally:
     if isolated:
         (OUT/"logcat.txt").write_text(shell("logcat","-d"))
