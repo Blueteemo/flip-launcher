@@ -272,7 +272,16 @@ try:
     tap(node(page,label="Clear"));wait_panel()
     menu=dump("19-clear-menu")
     node(menu,label="Current notice")
-    node(menu,label="All notices")
+    row=node(menu,rid="notices_menu_all")
+    # Move out of a row before releasing. Neither it nor the underlying
+    # list may be activated, even though the row received focus on down.
+    x1,y1,x2,y2=map(int,re.findall(r"\d+",row.get("bounds","")))
+    shell("input","swipe",str((x1+x2)//2),str((y1+y2)//2),"440",str((y1+y2)//2),"400")
+    wait_panel()
+    slid=dump("19-touch-slip-cancel")
+    node(slid,rid="notices_menu_current")
+    node(slid,rid="notices_menu_all")
+    assert system_has_fixture(1) and system_has_fixture(2)
     shell("input","keyevent","4");wait_panel()
     assert_home_record(main)
     assert system_has_fixture(1) and system_has_fixture(2)
