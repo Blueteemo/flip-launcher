@@ -239,6 +239,15 @@ try:
         notices=dump("15-notice-focus-retry")
         focus=[n for n in notices.iter("node") if n.get("focused")=="true"]
     assert any("Ongoing_fixture" in n.get("content-desc","") for n in focus), focus
+    # A held/repeated opening key must not execute the focused notification.
+    shell("input","keyevent","--longpress","1");wait_panel()
+    held=dump("15-notice-longpress-menu")
+    node(held,rid="notices_menu_current")
+    assert node(held,rid="notices_menu_current").get("focused")=="true"
+    assert system_has_fixture(1)
+    shell("input","keyevent","4");wait_panel()
+    assert_home_record(main)
+    assert "Ongoing_fixture" in titles(dump("15-notice-after-longpress-cancel"))
     clear_menu("Current notice")
     hidden=dump("16-ongoing-hidden-locally")
     assert "Ongoing_fixture" not in titles(hidden), titles(hidden)

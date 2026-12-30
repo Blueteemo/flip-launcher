@@ -66,8 +66,6 @@ class NoticesActivity : BaseListActivity() {
     override fun onPause() { content.pause(); super.onPause() }
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
         (::content.isInitialized && content.menuKey(event)) || super.dispatchKeyEvent(event)
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
-        content.keyDown(keyCode) || super.onKeyDown(keyCode, event)
 }
 
 /** One notification store, one set of actions, used by both hosts. */
@@ -88,6 +86,8 @@ private class NoticesContent(
     private var menuOverlay: FrameLayout? = null
     private var menuRows = emptyList<TextView>()
     private var menuSelection = 0
+    private data class MenuPress(val keyCode: Int, val downTime: Long, val stage: MenuStage?)
+    private var pendingMenuPress: MenuPress? = null
     private var menuCurrent: NoticeItem? = null
     private var menuAll = emptyList<NoticeItem>()
     private var parentScope = false
@@ -134,6 +134,7 @@ private class NoticesContent(
 
     fun pause() {
         active = false
+        pendingMenuPress = null
         closeMenu()
         NotificationStore.removeListener(storeListener)
     }
@@ -422,42 +423,39 @@ private class NoticesContent(
     }
 
     fun menuKey(event: KeyEvent): Boolean {
-        if (menuStage == null) return false
-        return when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
-                if (event.action == KeyEvent.ACTION_DOWN) {
-                    menuSelection = (menuSelection + if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) 1 else -1)
-                        .coerceIn(0, menuRows.lastIndex)
-                    menuRows[menuSelection].requestFocus()
+        val key = event.keyCode
+        val stage = menuStage
+        if (stage != null && (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN)) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                menuSelection = (menuSelection + if (key == KeyEvent.KEYCODE_DPAD_DOWN) 1 else -1)
+                    .coerceIn(0, menuRows.lastIndex)
+                menuRows[menuSelection].requestFocus()
+            }
+            return true
+        }
+        if (stage != null && (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT)) return true
+        val left = key == KeyEvent.KEYCODE_SOFT_LEFT || (key == KeyEvent.KEYCODE_MENU && f21)
+        val right = key == KeyEvent.KEYCODE_SOFT_RIGHT
+        val center = key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER
+        if (!left && !right && !(stage != null && (center || key == KeyEvent.KEYCODE_BACK))) return false
+        // An action is dispatched once on its paired release, in the same
+        // menu state in which the press began. Opening a menu on ACTION_DOWN
+        // used to let that very release clear its default row.
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            pendingMenuPress = MenuPress(key, event.downTime, stage)
+        } else if (event.action == KeyEvent.ACTION_UP) {
+            val paired = pendingMenuPress == MenuPress(key, event.downTime, stage)
+            pendingMenuPress = null
+            if (paired && !event.isCanceled) {
+                when {
+                    stage != null && (left || center) -> selectMenu()
+                    stage != null -> cancelMenu()
+                    left -> if (f21) showClearMenu() else dismissFocused()
+                    right -> if (f21) back() else dismissAll()
                 }
-                true
             }
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> true
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SOFT_LEFT -> {
-                if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) selectMenu()
-                true
-            }
-            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_SOFT_RIGHT -> {
-                if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) cancelMenu()
-                true
-            }
-            else -> false
         }
-    }
-
-    fun keyDown(keyCode: Int): Boolean {
-        when (keyCode) {
-            KeyEvent.KEYCODE_SOFT_LEFT -> {
-                if (f21) showClearMenu() else dismissFocused()
-                return true
-            }
-            KeyEvent.KEYCODE_SOFT_RIGHT -> {
-                if (f21) back() else dismissAll()
-                return true
-            }
-            KeyEvent.KEYCODE_MENU -> if (f21) { showClearMenu(); return true }
-        }
-        return false
+        return true
     }
 
 }
@@ -606,6 +604,5 @@ internal class NoticesScreen(
         }
         return false
     }
-    override fun keyDown(keyCode: Int, event: KeyEvent): Boolean =
-        closing || content.keyDown(keyCode)
+    override fun keyDown(keyCode: Int, event: KeyEvent): Boolean = closing
 }
