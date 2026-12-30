@@ -41,6 +41,10 @@ internal object WallpaperFrost {
     private const val MAGIC = 0x46524F32
     private const val MAX_SOURCE_SIDE = 2048
     private val cacheLock = Any()
+    private data class SharedBackdrop(val key: FrostPixels.Key, val bitmap: Bitmap)
+    // The small decoded thumbnail is reused across Home, Drawer and Control
+    // Center windows. It remains read-only; old keys age out when no view holds them.
+    @Volatile private var sharedBackdrop: SharedBackdrop? = null
 
     data class Screen(val width: Int, val height: Int, val densityDpi: Int) {
         fun key(id: Int) = FrostPixels.Key(id, width, height, densityDpi)
@@ -215,6 +219,11 @@ internal object WallpaperFrost {
             // if the wallpaper/geometry has not changed.
             if (wallpaperKey != null && wallpaperKey == appliedKey && bar.background != null) return
             appliedKey = null
+            val ready = sharedBackdrop?.takeIf { it.key == wallpaperKey && !it.bitmap.isRecycled }
+            if (ready != null) {
+                applyBackdrop(ready.bitmap, geometry, ready.key)
+                return
+            }
             if (fullPanel) bar.setBackgroundColor(Color.TRANSPARENT)
             else bar.setBackgroundResource(R.drawable.bg_f21_softkey_material)
             Thread {
@@ -224,20 +233,21 @@ internal object WallpaperFrost {
                         bitmap.recycle()
                         return@post
                     }
-                    if (fullPanel) {
-                        bar.background = Backdrop(bar, bitmap, geometry, drawer, panel = true)
-                        appliedKey = wallpaperKey
-                        return@post
-                    }
-                    val material = ContextCompat.getDrawable(bar.context, R.drawable.bg_f21_softkey_material)
-                    if (material == null) {
-                        bitmap.recycle()
-                        return@post
-                    }
-                    bar.background = LayerDrawable(arrayOf(Backdrop(bar, bitmap, geometry, drawer), material))
-                    appliedKey = wallpaperKey
+                    if (wallpaperKey != null) sharedBackdrop = SharedBackdrop(wallpaperKey, bitmap)
+                    applyBackdrop(bitmap, geometry, wallpaperKey)
                 }
             }.start()
+        }
+
+        private fun applyBackdrop(bitmap: Bitmap, geometry: Screen, key: FrostPixels.Key?) {
+            if (fullPanel) {
+                bar.background = Backdrop(bar, bitmap, geometry, drawer, panel = true)
+                appliedKey = key
+                return
+            }
+            val material = ContextCompat.getDrawable(bar.context, R.drawable.bg_f21_softkey_material) ?: return
+            bar.background = LayerDrawable(arrayOf(Backdrop(bar, bitmap, geometry, drawer), material))
+            appliedKey = key
         }
     }
 

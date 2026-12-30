@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.animation.DecelerateInterpolator
 import android.widget.TextView
 import android.widget.Toast
@@ -157,10 +158,17 @@ class AppDrawerActivity : AppCompatActivity() {
             onFocusChanged = { pos -> currentPageItems.getOrNull(pos)?.let { rememberFocus(it) } },
         )
         grid.itemAnimator = null
-        grid.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            val oldPageSize = pageSize
-            updatePageSize()
-            if (loaded && (oldPageSize != pageSize || !boundOnce)) bindRestored()
+        grid.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if (right - left == oldRight - oldLeft && bottom - top == oldBottom - oldTop)
+                return@addOnLayoutChangeListener
+            // RecyclerView cannot reliably rebind row layout params from within
+            // its own first layout pass. Run the metric change outside that pass.
+            grid.post {
+                if (isDestroyed) return@post
+                val oldPageSize = pageSize
+                updatePageSize()
+                if (loaded && (oldPageSize != pageSize || !boundOnce)) bindRestored()
+            }
         }
 
         softKeys.setLabels(null, null, getString(R.string.softkey_options))
@@ -226,7 +234,7 @@ class AppDrawerActivity : AppCompatActivity() {
                 renderedStamp = wanted
                 allApps = cached
                 loaded = true
-                bindRestored()
+                bindWhenMeasured()
             } else refresh()
         }
     }
@@ -314,15 +322,46 @@ class AppDrawerActivity : AppCompatActivity() {
                 }
                 if (apps == null) {
                     if (!loaded) { loaded = true; allApps = emptyList() }
-                    bindRestored()
+                    bindWhenMeasured()
                     return@load
                 }
                 renderedStamp = wanted
                 allApps = apps
                 loaded = true
-                if (grid.width > 0 && grid.height > 0) bindRestored()
+                bindWhenMeasured()
             },
         )
+    }
+
+    /**
+     * A warm catalog is ready for the first frame, but row geometry is not.
+     * Cancel one pre-draw only if necessary, then bind exact measured dimensions.
+     * This prevents the fallback 61dp icons/105px rows that would otherwise
+     * appear in a measured 100% grid before RecyclerView can rebind.
+     */
+    private fun bindWhenMeasured() {
+        if (grid.width > 0 && grid.height > 0) {
+            updatePageSize()
+            bindRestored()
+            return
+        }
+        val listener = object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (isDestroyed || boundOnce) {
+                    grid.viewTreeObserver.removeOnPreDrawListener(this)
+                    return true
+                }
+                if (grid.width <= 0 || grid.height <= 0) return true
+                grid.viewTreeObserver.removeOnPreDrawListener(this)
+                updatePageSize()
+                bindRestored()
+                grid.requestLayout()
+                // The next layout draws the already measured rows. Avoid
+                // showing an incomplete first frame or stretching in-place.
+                return false
+            }
+        }
+        grid.viewTreeObserver.addOnPreDrawListener(listener)
     }
 
     /** Restore the specific component, not a recycled position or app label. */
