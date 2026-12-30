@@ -192,6 +192,10 @@ try:
                    for line in active.splitlines() if "NotificationRecord" in line)
     def titles(root):
         return {n.get("text") for n in root.iter("node")}
+    def equal_menu_rows(page, first, second, expected_height):
+        a=tuple(map(int,re.findall(r"\d+",node(page,rid=first).get("bounds",""))))
+        b=tuple(map(int,re.findall(r"\d+",node(page,rid=second).get("bounds",""))))
+        assert a[3]-a[1]==b[3]-b[1]==expected_height and a[3]==b[1], (a,b)
     def clear_menu(label):
         page=dump("current-notices")
         node(page,label="Clear")
@@ -205,6 +209,7 @@ try:
         menu=dump("current-clear-menu")
         node(menu,label=label)
         assert node(menu,rid="notices_menu_current").get("focused")=="true"
+        equal_menu_rows(menu,"notices_menu_current","notices_menu_all",50)
         assert_home_record(main)
         if label=="Current notice":
             # Real dialog DPAD-center behavior, not an injected physical F21 scan code.
@@ -288,6 +293,7 @@ try:
     clear_menu("All notices")
     confirmed=dump("19-notice-confirm-all")
     assert node(confirmed,rid="notices_menu_cancel").get("focused")=="true"
+    equal_menu_rows(confirmed,"notices_menu_cancel","notices_menu_confirm",44)
     node(confirmed,label="Clear all?")
     assert_home_record(main)
     shell("input","keyevent","4");wait_panel()
@@ -374,7 +380,12 @@ try:
     node(clear,label="当前通知")
     node(clear,label="全部通知")
     assert node(clear,rid="notices_menu_current").get("focused")=="true"
-    tap(node(clear,rid="notices_menu_all"));wait_panel()
+    equal_menu_rows(clear,"notices_menu_current","notices_menu_all",50)
+    shell("input","keyevent","20");wait_panel()
+    second=dump("32-zh-clear-second-focus")
+    assert node(second,rid="notices_menu_all").get("focused")=="true"
+    equal_menu_rows(second,"notices_menu_current","notices_menu_all",50)
+    tap(node(second,rid="notices_menu_all"));wait_panel()
     zh_confirm=dump("32-zh-clear-confirm")
     node(zh_confirm,label="全部清除？")
     assert node(zh_confirm,rid="notices_menu_cancel").get("focused")=="true"

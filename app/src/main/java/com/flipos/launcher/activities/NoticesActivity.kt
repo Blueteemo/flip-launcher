@@ -291,18 +291,23 @@ private class NoticesContent(
             isClickable = true
             setOnClickListener { cancelMenu() }
         }
+        // Scope's former 12px top padding is divided equally between its
+        // two 44px rows: same total height, neither has an uncovered strip.
+        // Confirmation keeps its distinct padded prompt and equal choices.
+        val topPadding = if (stage == MenuStage.SCOPE) 0 else px(12)
+        val rowHeight = px(if (stage == MenuStage.SCOPE) 50 else 44)
         val sheet = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
-            // Same footer material over a quiet underlay so notification
-            // text scrolling behind the strip never competes with its rows.
-            background = LayerDrawable(arrayOf(
+            // Prefer the exact decoded wallpaper material at the popup's
+            // own screen coordinates. It is an opaque crop of the same
+            // static blur, not a blur or capture of other notification rows.
+            // Without a current cache retain a readable fallback.
+            background = WallpaperFrost.cachedPanelMaterial(this) ?: LayerDrawable(arrayOf(
                 ColorDrawable(0xF0161A21.toInt()),
                 androidx.core.content.ContextCompat.getDrawable(activity, R.drawable.bg_f21_softkey_material)!!
             ))
-            // Add the approved 8px top breathing room without shifting
-            // the bottom-anchored rows or their touch/focus geometry.
-            setPadding(0, px(12), 0, px(2))
+            setPadding(0, topPadding, 0, px(2))
         }
         // All labels fit in the left half-width; increase only for long locale
         // strings if font scaling requires it. No touch target below 35px.
@@ -328,6 +333,7 @@ private class NoticesContent(
         else listOf(R.id.notices_menu_cancel, R.id.notices_menu_confirm)
         val rows = ArrayList<TextView>(2)
         val stripes = ArrayList<View>(2)
+        val lines = ArrayList<FrameLayout>(2)
         labels.forEachIndexed { index, resource ->
             val line = FrameLayout(activity)
             val stripe = View(activity).apply { setBackgroundColor(0xFF50CDFA.toInt()); visibility = View.INVISIBLE }
@@ -336,6 +342,9 @@ private class NoticesContent(
                 isFocusable = true
                 isFocusableInTouchMode = true
                 isClickable = true
+                // We draw the selected-row indicator ourselves. Android's
+                // automatic focus highlight caused a second gray rectangle.
+                if (Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
                 setOnClickListener { menuSelection = index; selectMenu() }
                 // Android's focusable-in-touch-mode TextView can consume an
                 // initial touch solely to focus. Here a single deliberate
@@ -361,11 +370,12 @@ private class NoticesContent(
             }
             rows.add(label)
             stripes.add(stripe)
+            lines.add(line)
             line.addView(label, FrameLayout.LayoutParams(-1, -1))
             line.addView(stripe, FrameLayout.LayoutParams(px(3), px(26), Gravity.CENTER_VERTICAL or Gravity.START).apply {
                 marginStart = px(3)
             })
-            sheet.addView(line, LinearLayout.LayoutParams(-1, px(44)))
+            sheet.addView(line, LinearLayout.LayoutParams(-1, rowHeight))
         }
         menuRows = rows
         rows.forEachIndexed { i, row ->
@@ -375,6 +385,9 @@ private class NoticesContent(
                     rows.forEachIndexed { j, other ->
                         other.setTextColor(if (i == j) 0xFF50CDFA.toInt() else 0xFFF4F7FC.toInt())
                         stripes[j].visibility = if (i == j) View.VISIBLE else View.INVISIBLE
+                        // A single controlled, light material highlight
+                        // covers the entire row, not a system gray rectangle.
+                        lines[j].setBackgroundColor(if (i == j) 0x38596F80 else Color.TRANSPARENT)
                     }
                 }
             }
@@ -384,6 +397,14 @@ private class NoticesContent(
         overlay.addView(sheet, FrameLayout.LayoutParams(width, -2, Gravity.BOTTOM or Gravity.START))
         host.addView(overlay, FrameLayout.LayoutParams(-1, -1))
         menuOverlay = overlay
+        // If the retained notification panel's cache finished loading just
+        // after opening, try once more once attached; never block on I/O.
+        sheet.post {
+            if (menuOverlay === overlay) WallpaperFrost.cachedPanelMaterial(sheet)?.let {
+                sheet.background = it
+                sheet.setPadding(0, topPadding, 0, px(2))
+            }
+        }
         if (f21) {
             softKeys.setLabels(getString(R.string.softkey_back), getString(R.string.softkey_confirm),
                 getString(R.string.softkey_confirm))

@@ -174,6 +174,24 @@ internal object WallpaperFrost {
         return bitmap
     }
 
+    /**
+     * A small same-window popup can use the already-decoded panel backdrop at
+     * its true screen coordinates. The bitmap is immutable and no new blur,
+     * cache decode, screen capture, or background thread is needed. Return
+     * null for stale/missing cache so the popup can keep a legible fallback.
+     */
+    fun cachedPanelMaterial(view: View, panelScrim: Int = 0xA80B101A.toInt()): Drawable? {
+        if (Build.VERSION.SDK_INT < 24) return null
+        val geometry = runCatching { screen(view.context) }.getOrNull() ?: return null
+        val key = runCatching {
+            geometry.key(WallpaperManager.getInstance(view.context).getWallpaperId(WallpaperManager.FLAG_SYSTEM))
+        }.getOrNull() ?: return null
+        val ready = sharedBackdrop?.takeIf { it.key == key && !it.bitmap.isRecycled } ?: return null
+        val material = ContextCompat.getDrawable(view.context, R.drawable.bg_f21_softkey_material) ?: return null
+        return LayerDrawable(arrayOf(
+            Backdrop(view, ready.bitmap, geometry, true, panel = true, panelScrim = panelScrim), material))
+    }
+
     /** Resumed-screen only. Reads a tiny owned cache off-thread and paints it
      * under the original material; a stale/missing ID retains the fallback.
      */
