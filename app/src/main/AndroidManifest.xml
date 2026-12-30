@@ -5,6 +5,22 @@
     <!-- Needed for WallpaperManager.setBitmap() in the bundled Wallpaper Picker. -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
+    <!-- Control Center: normal permissions for status/volume, and Android-mediated
+         user grants for torch, brightness and notification policy. No private APIs. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+
     <!--
       A launcher only needs to see launchable activities and the dialer.
       Using a <queries> block keeps us off the sensitive QUERY_ALL_PACKAGES
@@ -82,6 +98,13 @@
         <activity
             android:name=".activities.AppsSettingsActivity"
             android:exported="false"
+            android:screenOrientation="portrait"
+            android:configChanges="keyboardHidden|keyboard|navigation|orientation|screenSize" />
+
+        <activity
+            android:name=".activities.ControlCenterActivity"
+            android:exported="false"
+            android:theme="@style/Theme.FlipLauncher.Drawer"
             android:screenOrientation="portrait"
             android:configChanges="keyboardHidden|keyboard|navigation|orientation|screenSize" />
 

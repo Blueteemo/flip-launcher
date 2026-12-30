@@ -1,0 +1,555 @@
+package com.flipos.launcher.activities
+
+import android.Manifest
+import android.app.NotificationManager
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.ClipDrawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.StateListDrawable
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import com.flipos.launcher.R
+import com.flipos.launcher.data.LauncherPrefs
+import com.flipos.launcher.ui.SoftKeyBar
+import com.flipos.launcher.ui.WallpaperFrost
+import com.flipos.launcher.util.ControlCenterNavigation
+import com.flipos.launcher.util.F21HomeKeys
+import kotlin.math.roundToInt
+
+/** Lightweight, keypad-first control panel. Only public Android APIs are used;
+ * restricted system toggles delegate to Android settings/panels. */
+class ControlCenterActivity : AppCompatActivity() {
+    private lateinit var prefs: LauncherPrefs
+    private lateinit var root: LinearLayout
+    private lateinit var footer: SoftKeyBar
+    private lateinit var brightness: Slider
+    private lateinit var volume: Slider
+    private val tiles = ArrayList<Tile>(6)
+    private val focusViews = ArrayList<View>(8)
+    private var focus = ControlCenterNavigation.Focus(0, 0)
+    private var frost: WallpaperFrost.Controller? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private var active = false
+    private var cameraId: String? = null
+    private var torchOn: Boolean? = null
+    private var torchRegistered = false
+    private var brightnessGrantPending = false
+    private var manualModeToastShown = false
+    private val cm by lazy { getSystemService(Context.CAMERA_SERVICE) as? CameraManager }
+    private val nm by lazy { getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager }
+    private val audio by lazy { getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+    private val cameraGrant = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startTorchWatch()
+        refreshStates()
+    }
+    private val btGrant = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        refreshStates()
+        openSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
+    }
+
+    private val torchCallback by lazy { object : CameraManager.TorchCallback() {
+        override fun onTorchModeChanged(id: String, enabled: Boolean) {
+            if (id == cameraId) { torchOn = enabled; if (active) refreshStates() }
+        }
+        override fun onTorchModeUnavailable(id: String) {
+            if (id == cameraId) { torchOn = null; if (active) refreshStates() }
+        }
+    }
+    }
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (!active) return
+            refreshStates()
+            handler.postDelayed(this, 1500L)
+        }
+    }
+    private val scale: Float by lazy { resources.displayMetrics.widthPixels.coerceAtLeast(1) / 480f }
+    private fun px(v: Int) = (v * scale).roundToInt().coerceAtLeast(1)
+    private val white = 0xFFF4F7FC.toInt()
+    private val secondary = 0xFFCCD1DA.toInt()
+    private val blueEdge = 0xFF77C5FF.toInt()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = LauncherPrefs(this)
+        if (!prefs.isAnimationsEnabled()) theme.applyStyle(R.style.ThemeOverlay_FlipLauncher_NoAnimations, true)
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            // Use the genuine OS status bar and insets instead of painting a mock.
+            fitsSystemWindows = true
+            clipChildren = false
+            clipToPadding = false
+        }
+        setContentView(root)
+        root.addView(text(getString(R.string.control_center), 30, white).apply {
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setPadding(px(22), 0, px(18), 0)
+        }, LinearLayout.LayoutParams(-1, px(56)))
+
+        // Reference: 480 x 640 design coordinates, 18px sides, 12px row gaps,
+        // 15px footer gap. Weights consume *all* available vertical space rather
+        // than relying on a fixed screen height or leaving unused bottom space.
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(px(18), px(12), px(18), px(15))
+            clipChildren = false
+            clipToPadding = false
+        }
+        root.addView(panel, LinearLayout.LayoutParams(-1, 0, 1f))
+        val definitions = listOf(
+            Triple(R.drawable.ic_cc_wifi, R.string.cc_wifi, ::openWifi),
+            Triple(R.drawable.ic_cc_bluetooth, R.string.cc_bluetooth, ::openBluetooth),
+            Triple(R.drawable.ic_cc_flashlight_on, R.string.cc_flashlight, ::toggleTorch),
+            Triple(R.drawable.ic_cc_signal_cellular_alt, R.string.cc_mobile, ::openMobile),
+            Triple(R.drawable.ic_cc_dark_mode, R.string.cc_dnd, ::toggleDnd),
+            Triple(R.drawable.ic_cc_settings, R.string.cc_system_settings, { openSettings(Settings.ACTION_SETTINGS) }),
+        )
+        repeat(2) { rowIndex ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; clipChildren = false; clipToPadding = false
+            }
+            panel.addView(row, LinearLayout.LayoutParams(-1, 0, 129f).apply {
+                if (rowIndex > 0) topMargin = px(12)
+            })
+            repeat(3) { column ->
+                val index = rowIndex * 3 + column
+                val (icon, label, action) = definitions[index]
+                val tile = createTile(index, icon, label, action)
+                tiles += tile
+                row.addView(tile.view, LinearLayout.LayoutParams(0, -1, 1f).apply {
+                    if (column > 0) marginStart = px(9)
+                })
+            }
+        }
+        brightness = createSlider(6, R.drawable.ic_cc_brightness_6, R.string.cc_brightness,
+            white, ::setBrightnessPercent)
+        volume = createSlider(7, R.drawable.ic_cc_volume_up, R.string.cc_media_volume,
+            0xFF55A9EF.toInt(), ::setVolumePercent)
+        for (slider in listOf(brightness, volume)) {
+            panel.addView(slider.view, LinearLayout.LayoutParams(-1, 0, 89f).apply { topMargin = px(12) })
+        }
+        footer = SoftKeyBar(this).apply {
+            setWallpaperBacked()
+            // The common bar automatically swaps back/options for the F21.
+            setLabels(getString(R.string.softkey_back), null, getString(R.string.softkey_options))
+            setCenterPlainLabel(null)
+            setOnLeftBackClick { finish() }
+            setOnRightClick { showOptions() }
+        }
+        root.addView(footer, LinearLayout.LayoutParams(-1, -2))
+        root.post { focusViews[0].requestFocus() }
+        frost = WallpaperFrost.Controller(root, true, fullPanel = true)
+        if (Build.VERSION.SDK_INT >= 23) {
+            cameraId = runCatching {
+                cm?.cameraIdList?.firstOrNull { id ->
+                    cm?.getCameraCharacteristics(id)?.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                }
+            }.getOrNull()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        active = true
+        brightnessGrantPending = false
+        frost?.start()
+        startTorchWatch()
+        handler.removeCallbacks(ticker)
+        ticker.run()
+    }
+
+    override fun onPause() {
+        active = false
+        handler.removeCallbacks(ticker)
+        frost?.stop()
+        if (torchRegistered) runCatching { cm?.unregisterTorchCallback(torchCallback) }
+        torchRegistered = false
+        // A cached on/off state becomes stale when the listener isn't registered.
+        torchOn = null
+        super.onPause()
+    }
+
+    override fun finish() {
+        super.finish()
+        if (::prefs.isInitialized && !prefs.isAnimationsEnabled()) overridePendingTransition(0, 0)
+    }
+
+    private data class Tile(val view: LinearLayout, val name: TextView, val state: TextView, val icon: ImageView) {
+        var stateRes: Int = 0
+        var enabledVisual: Boolean = false
+    }
+    private data class Slider(val view: LinearLayout, val name: TextView, val value: TextView, val seek: SeekBar) {
+        var tracking: Boolean = false
+    }
+
+    private fun text(value: String, size: Int, color: Int): TextView = TextView(this).apply {
+        text = value; setTextColor(color); gravity = Gravity.CENTER
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, size * scale * resources.configuration.fontScale.coerceIn(0.85f, 1.15f))
+        includeFontPadding = false
+        maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+    }
+
+    private fun glass(on: Boolean, selected: Boolean, radius: Int): GradientDrawable {
+        val colors = if (on) intArrayOf(0xC83C95E0.toInt(), 0xAC1854AB.toInt())
+            else intArrayOf(0x38FFFFFF, 0x12FFFFFF)
+        return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors).apply {
+            cornerRadius = px(radius).toFloat()
+            setStroke(px(if (selected) 3 else 1), if (selected) blueEdge else 0x32FFFFFF)
+        }
+    }
+
+    private fun background(on: Boolean, radius: Int) = StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_focused), glass(on, true, radius))
+        addState(intArrayOf(), glass(on, false, radius))
+    }
+
+    private fun icon(resId: Int, size: Int) = ImageView(this).apply {
+        setImageResource(resId)
+        imageTintList = ColorStateList.valueOf(white)
+        layoutParams = LinearLayout.LayoutParams(px(size), px(size))
+        scaleType = ImageView.ScaleType.FIT_CENTER
+    }
+
+    private fun focusable(view: View, index: Int) {
+        view.isFocusable = true
+        view.isFocusableInTouchMode = true
+        if (Build.VERSION.SDK_INT >= 26) view.defaultFocusHighlightEnabled = false
+        view.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) focus = ControlCenterNavigation.Focus(index,
+                if (index < 6) index % 3 else focus.column)
+        }
+        focusViews += view
+    }
+
+    private fun createTile(index: Int, iconRes: Int, labelRes: Int, action: () -> Unit): Tile {
+        val v = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            background = background(false, 25)
+            setPadding(px(3), px(8), px(3), px(8))
+            isClickable = true
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
+        val icon = icon(iconRes, 43)
+        val name = text(getString(labelRes), 21, white)
+        val state = text(getString(R.string.cc_unknown), 15, secondary)
+        v.addView(icon, LinearLayout.LayoutParams(px(43), px(43)))
+        v.addView(name, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(9) })
+        v.addView(state, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(3) })
+        for (child in listOf(icon, name, state)) child.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        focusable(v, index)
+        v.setOnClickListener { v.requestFocus(); action() }
+        return Tile(v, name, state, icon)
+    }
+
+    private fun createSlider(index: Int, resId: Int, label: Int, tint: Int, change: (Int) -> Unit): Slider {
+        val v = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL
+            background = background(false, 24)
+            setPadding(px(14), px(6), px(14), px(6))
+        }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        header.addView(icon(resId, 25))
+        val name = text(getString(label), 20, white).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL }
+        header.addView(name, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = px(8) })
+        val value = text("—", 17, secondary)
+        header.addView(value, LinearLayout.LayoutParams(-2, -2))
+        v.addView(header, LinearLayout.LayoutParams(-1, 0, 1f))
+        val bar = SeekBar(this).apply {
+            max = 100; progress = 0
+            isFocusable = false; isFocusableInTouchMode = false
+            // Rounded native seek track, drawn in a bounded, fixed-size layer.
+            fun capsule(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = px(12).toFloat() }
+            val track = capsule(0x33FFFFFF)
+            val fill = ClipDrawable(capsule(tint), Gravity.START, ClipDrawable.HORIZONTAL)
+            val layers = LayerDrawable(arrayOf(track, fill))
+            layers.setId(0, android.R.id.background)
+            layers.setId(1, android.R.id.progress)
+            if (Build.VERSION.SDK_INT >= 23) {
+                for (i in 0..1) {
+                    layers.setLayerHeight(i, px(20))
+                    layers.setLayerGravity(i, Gravity.CENTER_VERTICAL or Gravity.FILL_HORIZONTAL)
+                }
+            }
+            progressDrawable = layers
+            thumb = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL; setColor(Color.WHITE); setSize(px(20), px(20))
+            }
+            thumbOffset = px(10)
+            splitTrack = false
+            setPadding(px(10), 0, px(10), 0)
+            background = null
+            contentDescription = getString(label)
+        }
+        v.addView(bar, LinearLayout.LayoutParams(-1, 0, 1f))
+        focusable(v, index)
+        val slider = Slider(v, name, value, bar)
+        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onStartTrackingTouch(seekBar: SeekBar) {
+                v.requestFocus()
+                slider.tracking = true
+            }
+            override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser && (index != 6 || mayWriteBrightness())) change(progress)
+            }
+            override fun onStopTrackingTouch(seekBar: SeekBar) {
+                slider.tracking = false
+                if (index == 6 && !mayWriteBrightness()) requestBrightnessAccess()
+                refreshStates()
+            }
+        })
+        v.setOnClickListener {
+            v.requestFocus()
+            if (index == 6 && !mayWriteBrightness()) requestBrightnessAccess()
+        }
+        return slider
+    }
+
+    private fun setTile(index: Int, status: Int, on: Boolean = false) {
+        val t = tiles[index]
+        if (t.stateRes == status && t.enabledVisual == on) return
+        t.stateRes = status; t.enabledVisual = on
+        t.state.text = getString(status)
+        t.state.setTextColor(if (on) 0xFFE9F3FF.toInt() else secondary)
+        t.view.background = background(on, 25)
+        t.view.contentDescription = "${t.name.text}, ${t.state.text}"
+    }
+
+    private fun refreshStates() {
+        if (!::brightness.isInitialized) return
+        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val connected = runCatching {
+            val manager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            if (Build.VERSION.SDK_INT >= 23)
+                manager?.let { it.getNetworkCapabilities(it.activeNetwork) }?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+            else @Suppress("DEPRECATION") (manager?.activeNetworkInfo?.type == ConnectivityManager.TYPE_WIFI &&
+                manager?.activeNetworkInfo?.isConnected == true)
+        }.getOrDefault(false)
+        val wifiEnabled = runCatching { wifi?.isWifiEnabled }.getOrNull()
+        setTile(0, when { connected -> R.string.cc_connected; wifiEnabled == true -> R.string.cc_on
+            wifiEnabled == false -> R.string.cc_off; else -> R.string.cc_unknown }, connected || wifiEnabled == true)
+        val bt = runCatching { (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter }.getOrNull()
+        val btEnabled = if (hasBluetoothAccess()) runCatching { bt?.isEnabled }.getOrNull() else null
+        setTile(1, when { bt == null -> R.string.cc_unavailable; !hasBluetoothAccess() -> R.string.cc_permission
+            btEnabled == true -> R.string.cc_on; btEnabled == false -> R.string.cc_off; else -> R.string.cc_unknown }, btEnabled == true)
+        setTile(2, when { cameraId == null -> R.string.cc_unavailable; !hasCameraAccess() -> R.string.cc_permission
+            torchOn == true -> R.string.cc_on; torchOn == false -> R.string.cc_off; else -> R.string.cc_unavailable }, torchOn == true)
+        setTile(3, R.string.cc_settings)
+        val filter = if (Build.VERSION.SDK_INT >= 23) runCatching { nm?.currentInterruptionFilter }.getOrNull() else null
+        val dnd = filter != null && filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN &&
+            filter != NotificationManager.INTERRUPTION_FILTER_ALL
+        setTile(4, when { filter == null || filter == NotificationManager.INTERRUPTION_FILTER_UNKNOWN -> R.string.cc_unknown
+            dnd -> R.string.cc_on; else -> R.string.cc_off }, dnd)
+        setTile(5, R.string.cc_open)
+        val brightnessRaw = runCatching { Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) }.getOrNull()
+        val automatic = runCatching { Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE) ==
+            Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC }.getOrDefault(false)
+        brightness.name.text = getString(if (automatic) R.string.cc_auto_brightness else R.string.cc_brightness)
+        updateSlider(brightness, brightnessRaw?.let { (it.coerceIn(0,255) * 100f / 255).roundToInt() })
+        updateSlider(volume, readVolumePercent())
+    }
+
+    private fun updateSlider(slider: Slider, percent: Int?) {
+        if (percent == null) {
+            slider.value.text = getString(R.string.cc_unknown)
+            return
+        }
+        slider.value.text = getString(R.string.cc_percent, percent)
+        if (!slider.tracking && slider.seek.progress != percent) slider.seek.progress = percent
+    }
+
+    private fun openWifi() {
+        if (Build.VERSION.SDK_INT >= 29 && tryStart(Intent(Settings.Panel.ACTION_WIFI))) return
+        openSettings(Settings.ACTION_WIFI_SETTINGS)
+    }
+    private fun openMobile() {
+        if (Build.VERSION.SDK_INT >= 29 && tryStart(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))) return
+        openSettings(Settings.ACTION_WIRELESS_SETTINGS)
+    }
+    private fun hasBluetoothAccess() = Build.VERSION.SDK_INT < 31 ||
+        ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+
+    private fun openBluetooth() {
+        if (!hasBluetoothAccess() && Build.VERSION.SDK_INT >= 31)
+            btGrant.launch(Manifest.permission.BLUETOOTH_CONNECT)
+        else openSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
+    }
+
+    private fun hasCameraAccess() = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    private fun startTorchWatch() {
+        if (Build.VERSION.SDK_INT < 23 || !active || torchRegistered || cameraId == null || !hasCameraAccess()) return
+        torchRegistered = runCatching { cm?.registerTorchCallback(torchCallback, handler); cm != null }.getOrDefault(false)
+    }
+    private fun toggleTorch() {
+        if (Build.VERSION.SDK_INT < 23 || cameraId == null) { unavailable(); return }
+        if (!hasCameraAccess()) {
+            Toast.makeText(this, R.string.cc_allow_torch, Toast.LENGTH_LONG).show()
+            cameraGrant.launch(Manifest.permission.CAMERA)
+            return
+        }
+        // Never pretend a control worked: the registered OS callback defines state.
+        val old = torchOn ?: run { unavailable(); return }
+        if (!runCatching { cm?.setTorchMode(cameraId!!, !old); cm != null }.getOrDefault(false)) unavailable()
+    }
+    private fun toggleDnd() {
+        if (Build.VERSION.SDK_INT < 23) { openSettings(Settings.ACTION_SOUND_SETTINGS); return }
+        val manager = nm ?: run { unavailable(); return }
+        if (!manager.isNotificationPolicyAccessGranted) {
+            openSettings(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+            return
+        }
+        val current = manager.currentInterruptionFilter
+        if (current == NotificationManager.INTERRUPTION_FILTER_UNKNOWN) { unavailable(); return }
+        val target = if (current == NotificationManager.INTERRUPTION_FILTER_ALL)
+            NotificationManager.INTERRUPTION_FILTER_PRIORITY else NotificationManager.INTERRUPTION_FILTER_ALL
+        if (!runCatching { manager.setInterruptionFilter(target); true }.getOrDefault(false)) unavailable()
+        refreshStates()
+    }
+
+    private fun mayWriteBrightness() = Build.VERSION.SDK_INT < 23 || Settings.System.canWrite(this)
+    private fun requestBrightnessAccess() {
+        if (brightnessGrantPending) return
+        brightnessGrantPending = true
+        if (Build.VERSION.SDK_INT >= 23) {
+            Toast.makeText(this, R.string.cc_allow_brightness, Toast.LENGTH_LONG).show()
+            if (tryStart(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))) return
+        }
+        brightnessGrantPending = false
+        openSettings(Settings.ACTION_DISPLAY_SETTINGS)
+    }
+    private fun setBrightnessPercent(percent: Int) {
+        if (!mayWriteBrightness()) { requestBrightnessAccess(); return }
+        // Only an explicit slider adjustment changes auto mode to manual.
+        val success = runCatching {
+            val resolver = contentResolver
+            val wasAuto = Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, 0) ==
+                Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+            if (wasAuto) {
+                check(Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL))
+                if (!manualModeToastShown) {
+                    manualModeToastShown = true
+                    Toast.makeText(this, R.string.cc_manual_brightness, Toast.LENGTH_SHORT).show()
+                }
+            }
+            Settings.System.putInt(resolver, Settings.System.SCREEN_BRIGHTNESS,
+                (percent.coerceIn(0,100) * 255f / 100).roundToInt().coerceAtLeast(1))
+        }.getOrDefault(false)
+        if (!success) unavailable()
+        refreshStates()
+    }
+    private fun readVolumePercent(): Int? = runCatching {
+        val a = audio ?: return null
+        val max = a.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (max <= 0) null else (a.getStreamVolume(AudioManager.STREAM_MUSIC) * 100f / max).roundToInt()
+    }.getOrNull()
+    private fun setVolumePercent(percent: Int) {
+        val a = audio ?: run { unavailable(); return }
+        val success = runCatching {
+            val max = a.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            if (a.isVolumeFixed || max <= 0) false
+            else { a.setStreamVolume(AudioManager.STREAM_MUSIC, (max * percent.coerceIn(0,100)/100f).roundToInt(), 0); true }
+        }.getOrDefault(false)
+        if (!success) unavailable()
+        refreshStates()
+    }
+    private fun adjustSlider(index: Int, delta: Int) {
+        if (index == 6) {
+            if (!mayWriteBrightness()) { requestBrightnessAccess(); return }
+            val current = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+            setBrightnessPercent(((current * 100f / 255).roundToInt() + delta * 5).coerceIn(0,100))
+        } else {
+            val a = audio ?: run { unavailable(); return }
+            if (!runCatching {
+                if (a.isVolumeFixed) false else {
+                    a.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                        if (delta > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, 0)
+                    true
+                }
+            }.getOrDefault(false)) unavailable()
+            refreshStates()
+        }
+    }
+
+    private fun showOptions() {
+        val values = arrayOf(R.string.cc_display_settings, R.string.cc_sound_settings, R.string.cc_system_settings)
+        val actions = arrayOf(Settings.ACTION_DISPLAY_SETTINGS, Settings.ACTION_SOUND_SETTINGS, Settings.ACTION_SETTINGS)
+        AlertDialog.Builder(this).setTitle(R.string.control_center)
+            .setItems(values.map { getString(it) }.toTypedArray()) { _, i -> openSettings(actions[i]) }.show()
+    }
+
+    private fun tryStart(intent: Intent): Boolean = runCatching { startActivity(intent); true }.getOrDefault(false)
+    private fun openSettings(action: String) {
+        if (!tryStart(Intent(action)) && !tryStart(Intent(Settings.ACTION_SETTINGS))) unavailable()
+    }
+    private fun unavailable() { Toast.makeText(this, R.string.cc_action_failed, Toast.LENGTH_SHORT).show() }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (::footer.isInitialized && footer.dispatchF21MenuKeys(event)) return true
+        // Capture directional events before Android geometric search on variable-sized cells.
+        val dir = when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> ControlCenterNavigation.Direction.UP
+            KeyEvent.KEYCODE_DPAD_DOWN -> ControlCenterNavigation.Direction.DOWN
+            KeyEvent.KEYCODE_DPAD_LEFT -> ControlCenterNavigation.Direction.LEFT
+            KeyEvent.KEYCODE_DPAD_RIGHT -> ControlCenterNavigation.Direction.RIGHT
+            else -> null
+        }
+        if (dir != null) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (focus.index >= 6 && (dir == ControlCenterNavigation.Direction.LEFT || dir == ControlCenterNavigation.Direction.RIGHT)) {
+                    adjustSlider(focus.index, if (dir == ControlCenterNavigation.Direction.LEFT) -1 else 1)
+                } else {
+                    focus = ControlCenterNavigation.move(focus, dir)
+                    focusViews[focus.index].requestFocus()
+                }
+            }
+            return true
+        }
+        if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) {
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) focusViews[focus.index].performClick()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (event.repeatCount == 0) {
+            val f21 = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())
+            when (keyCode) {
+                KeyEvent.KEYCODE_SOFT_LEFT -> { if (f21) showOptions() else finish(); return true }
+                KeyEvent.KEYCODE_SOFT_RIGHT -> { if (f21) finish() else showOptions(); return true }
+                KeyEvent.KEYCODE_MENU -> { showOptions(); return true }
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+}

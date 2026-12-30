@@ -38,6 +38,7 @@ import com.flipos.launcher.ui.WallpaperFrost
 import com.flipos.launcher.ui.RailItem
 import com.flipos.launcher.util.BackgroundLoader
 import com.flipos.launcher.util.F21HomeKeys
+import com.flipos.launcher.util.HomeSoftKeyTarget
 import com.flipos.launcher.util.F21DigitPress
 import com.flipos.launcher.util.accentColorAlpha
 import com.flipos.launcher.util.launchAppByKey
@@ -66,6 +67,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var homeRoot: View
     private lateinit var homeClockContent: View
     private var returningFromDrawer = false
+    private data class HomeDataStamp(val generation: Long, val shortcuts: List<String>,
+        val left: String, val right: String)
+    private var homeDataStamp: HomeDataStamp? = null
+    private var lastNotificationPackages: Set<String> = emptySet()
+    private fun currentHomeStamp() = HomeDataStamp(AppRepository.catalogGeneration(),
+        prefs.getShortcuts(), homeKeyTarget(false), homeKeyTarget(true))
     private var appliedF21SoftKeyVisuals: Boolean? = null
     private var wallpaperFrost: WallpaperFrost.Controller? = null
     private lateinit var adapter: HomeRailAdapter
@@ -130,12 +137,16 @@ class MainActivity : AppCompatActivity() {
             }
             AppRepository.invalidateIconCaches()
             refreshShortcuts()
+            refreshLeftKeyLabel()
+            refreshRightKeyLabel()
+            AppRepository.prewarmDrawer(this@MainActivity)
         }
     }
 
     private val notifListener: () -> Unit = {
         runOnUiThread {
             updateNotifSummary()
+            lastNotificationPackages = NotificationCounts.packagesWithNotifications
             adapter.notifyItemRangeChanged(0, adapter.itemCount)
         }
     }
@@ -143,6 +154,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = LauncherPrefs(this)
+        AppRepository.startCatalogMonitor(this)
         pendingIndex = savedInstanceState?.getInt(STATE_PENDING_INDEX, -1) ?: -1
         val accent = prefs.getAccentColor()
         appliedAccentColor = accent
@@ -247,16 +259,25 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         updateClock()
-        refreshShortcuts()
-        refreshLeftKeyLabel()
-        refreshRightKeyLabel()
+        val stamp = currentHomeStamp()
+        if (stamp != homeDataStamp) {
+            refreshShortcuts()
+            refreshLeftKeyLabel()
+            refreshRightKeyLabel()
+        }
+        homeRoot.post { if (hasWindowFocus()) AppRepository.prewarmDrawer(this) }
         val f21 = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())
         appMenuButton.isFocusableInTouchMode = f21
         homeRoot.isFocusable = f21
         homeRoot.isFocusableInTouchMode = f21
         refreshHomeSoftKeyVisuals()
         if (F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())) {
-            wallpaperFrost = WallpaperFrost.Controller(findViewById(R.id.home_softkeys), false).also { it.start() }
+            val controller = wallpaperFrost ?: WallpaperFrost.Controller(findViewById(R.id.home_softkeys), false)
+                .also { wallpaperFrost = it }
+            controller.start()
+        } else {
+            wallpaperFrost?.stop()
+            wallpaperFrost = null
         }
         focusAppMenu()
         if (returningFromDrawer) {
@@ -271,6 +292,11 @@ class MainActivity : AppCompatActivity() {
         }
         NotificationCounts.addListener(notifListener)
         updateNotifSummary()
+        val packages = NotificationCounts.packagesWithNotifications
+        if (packages != lastNotificationPackages) {
+            lastNotificationPackages = packages
+            adapter.notifyItemRangeChanged(0, adapter.itemCount)
+        }
         maybePromptDefaultLauncher()
         // The accent color may have changed in Settings while Home was backgrounded;
         // theme overlays only apply at onCreate, so recreate to pick it up. Done last
@@ -286,7 +312,6 @@ class MainActivity : AppCompatActivity() {
         pendingF21HomeKey = null
         resetF21DigitPress()
         wallpaperFrost?.stop()
-        wallpaperFrost = null
         super.onPause()
         unregisterReceiver(timeReceiver)
         unregisterReceiver(packageReceiver)
@@ -323,6 +348,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshShortcuts() {
+        val requested = currentHomeStamp()
         loader.load(
             produce = {
                 // Resolve each shortcut (any activity component), dropping ones whose
@@ -337,7 +363,14 @@ class MainActivity : AppCompatActivity() {
                 if (resolved.size < LauncherPrefs.MAX_SHORTCUTS) entries.add(RailItem(null))
                 entries
             },
-            consume = { entries -> if (!isDestroyed) adapter.submit(entries) },
+            consume = { entries ->
+                if (!isDestroyed) {
+                    adapter.submit(entries)
+                    // A package or shortcut change during the load must not mark
+                    // the new state as already rendered.
+                    if (currentHomeStamp() == requested) homeDataStamp = requested
+                }
+            },
         )
     }
 
@@ -411,19 +444,27 @@ class MainActivity : AppCompatActivity() {
     /** Highlight the "open app menu" button by default whenever Home is shown. */
     private fun focusAppMenu() = appMenuButton.post { appMenuButton.requestFocus() }
 
-    private fun openLeftKeyApp() {
-        val key = prefs.getLeftKeyApp()
-        if (key != null) launchAppByKey(key) else openNotifications()
-    }
+    private fun homeKeyTarget(right: Boolean): String = HomeSoftKeyTarget.resolve(
+        if (right) prefs.getRightKeyApp() else prefs.getLeftKeyApp(),
+        right, F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()),
+    )
+
+    private fun openLeftKeyApp() = openHomeKeyTarget(homeKeyTarget(false))
 
     private fun openOptions() = startActivity(Intent(this, SettingsActivity::class.java))
 
-    private fun openRightKeyApp() {
-        val key = prefs.getRightKeyApp()
-        if (key != null) {
-            launchAppByKey(key)
-            return
+    private fun openRightKeyApp() = openHomeKeyTarget(homeKeyTarget(true))
+
+    private fun openHomeKeyTarget(target: String) {
+        when (target) {
+            HomeSoftKeyTarget.NOTICES -> openNotifications()
+            HomeSoftKeyTarget.CONTROL_CENTER -> startActivity(Intent(this, ControlCenterActivity::class.java))
+            HomeSoftKeyTarget.CONTACTS -> openContacts()
+            else -> launchAppByKey(target)
         }
+    }
+
+    private fun openContacts() {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, ContactsContract.Contacts.CONTENT_URI))
         } catch (e: Exception) {
@@ -452,18 +493,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun keyLabel(right: Boolean): String = when (val target = homeKeyTarget(right)) {
+        HomeSoftKeyTarget.NOTICES -> getString(R.string.softkey_notifications)
+        HomeSoftKeyTarget.CONTACTS -> getString(R.string.softkey_contacts)
+        HomeSoftKeyTarget.CONTROL_CENTER -> getString(R.string.control_center)
+        else -> AppRepository.resolveComponent(this, target)?.label
+            ?: getString(if (right) R.string.softkey_contacts else R.string.softkey_notifications)
+    }
+
     private fun refreshRightKeyLabel() {
-        val key = prefs.getRightKeyApp()
-        val label = key?.let { AppRepository.resolveComponent(this, it)?.label }
-            ?: getString(R.string.softkey_contacts)
-        findViewById<TextView>(R.id.softkey_right).text = label
+        findViewById<TextView>(R.id.softkey_right).text = keyLabel(true)
     }
 
     private fun refreshLeftKeyLabel() {
-        val key = prefs.getLeftKeyApp()
-        val label = key?.let { AppRepository.resolveComponent(this, it)?.label }
-            ?: getString(R.string.softkey_notifications)
-        findViewById<TextView>(R.id.softkey_left).text = label
+        findViewById<TextView>(R.id.softkey_left).text = keyLabel(false)
     }
 
     private fun openDialer() {
@@ -508,6 +551,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         if (!hasFocus) resetF21DigitPress()
+        else if (::prefs.isInitialized) AppRepository.prewarmDrawer(this)
         super.onWindowFocusChanged(hasFocus)
     }
 

@@ -173,11 +173,12 @@ internal object WallpaperFrost {
     /** Resumed-screen only. Reads a tiny owned cache off-thread and paints it
      * under the original material; a stale/missing ID retains the fallback.
      */
-    class Controller(private val bar: View, private val drawer: Boolean) {
+    class Controller(private val bar: View, private val drawer: Boolean, private val fullPanel: Boolean = false) {
         private val context = bar.context.applicationContext
         private var active = false
         private var registered = false
         private var generation = 0
+        private var appliedKey: FrostPixels.Key? = null
         private val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) { if (active) refresh() }
         }
@@ -202,14 +203,30 @@ internal object WallpaperFrost {
 
         private fun refresh() {
             val request = ++generation
-            bar.setBackgroundResource(R.drawable.bg_f21_softkey_material)
             val geometry = runCatching { screen(bar.context) }.getOrNull() ?: return
             if (geometry.width <= 0 || geometry.height <= 0 || geometry.densityDpi <= 0) return
+            val wallpaperKey = runCatching {
+                if (Build.VERSION.SDK_INT >= 24)
+                    geometry.key(WallpaperManager.getInstance(context).getWallpaperId(WallpaperManager.FLAG_SYSTEM))
+                else null
+            }.getOrNull()
+            // A retained controller can reuse the exact same owned cached
+            // material on resume. Never re-read the bitmap during a transition
+            // if the wallpaper/geometry has not changed.
+            if (wallpaperKey != null && wallpaperKey == appliedKey && bar.background != null) return
+            appliedKey = null
+            if (fullPanel) bar.setBackgroundColor(Color.TRANSPARENT)
+            else bar.setBackgroundResource(R.drawable.bg_f21_softkey_material)
             Thread {
                 val bitmap = runCatching { readCache(context, geometry) }.getOrNull() ?: return@Thread
                 bar.post {
                     if (!active || request != generation) {
                         bitmap.recycle()
+                        return@post
+                    }
+                    if (fullPanel) {
+                        bar.background = Backdrop(bar, bitmap, geometry, drawer, panel = true)
+                        appliedKey = wallpaperKey
                         return@post
                     }
                     val material = ContextCompat.getDrawable(bar.context, R.drawable.bg_f21_softkey_material)
@@ -218,6 +235,7 @@ internal object WallpaperFrost {
                         return@post
                     }
                     bar.background = LayerDrawable(arrayOf(Backdrop(bar, bitmap, geometry, drawer), material))
+                    appliedKey = wallpaperKey
                 }
             }.start()
         }
@@ -227,12 +245,13 @@ internal object WallpaperFrost {
      * including status/navigation inset differences. No blur in the draw path.
      */
     private class Backdrop(private val bar: View, private val bitmap: Bitmap,
-                           private val screen: Screen, drawer: Boolean) : Drawable() {
+                           private val screen: Screen, drawer: Boolean, panel: Boolean = false) : Drawable() {
         private val loc = IntArray(2)
         private val photo = Paint(Paint.FILTER_BITMAP_FLAG)
         private val rect = RectF(0f, 0f, screen.width.toFloat(), screen.height.toFloat())
         private val scrim = Paint().apply {
-            if (drawer) color = 0xB3000000.toInt()
+            if (panel) color = 0xA80B101A.toInt()
+            else if (drawer) color = 0xB3000000.toInt()
             else shader = LinearGradient(0f, 0f, 0f, screen.height.toFloat(),
                 intArrayOf(0x59000000, 0x00000000, 0x80000000.toInt()),
                 floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)

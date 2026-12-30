@@ -1,5 +1,7 @@
 package com.flipos.launcher.data
 
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -7,11 +9,15 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.util.LruCache
+import androidx.core.content.ContextCompat
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Reads launchable apps and individual activities from [PackageManager] and
- * resolves the launch intents the launcher fires. Stateless: callers re-query so
- * the list is always fresh after installs/uninstalls.
+ * resolves the launch intents the launcher fires. Drawer snapshots are process-
+ * local and invalidated on packages, locale, density and icon preference changes.
  */
 object AppRepository {
 
@@ -26,12 +32,77 @@ object AppRepository {
     private const val ICON_CACHE_SIZE = 400
     private val renderedIconCache = LruCache<String, android.graphics.Bitmap>(ICON_CACHE_SIZE)
 
+    private data class CatalogKey(val generation: Long, val configuration: String, val dpi: Int)
+    private data class Catalog(val key: CatalogKey, val entries: List<AppInfo>)
+    private val generation = AtomicLong()
+    @Volatile private var catalog: Catalog? = null
+    private val catalogBuildLock = Any()
+    private val prewarmExecutor = Executors.newSingleThreadExecutor()
+    private val warming = AtomicBoolean(false)
+    private val listening = AtomicBoolean(false)
+
+    /** Observe packages even while Home is paused behind another Activity. */
+    fun startCatalogMonitor(context: Context) {
+        if (!listening.compareAndSet(false, true)) return
+        val app = context.applicationContext
+        try {
+            ContextCompat.registerReceiver(app, object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    invalidateIconCaches()
+                    if (intent?.action == Intent.ACTION_PACKAGE_REMOVED &&
+                        !intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
+                        intent.data?.schemeSpecificPart?.let { LauncherPrefs(app).pruneIconOverridesForPackage(it) }
+                    }
+                }
+            }, IntentFilter().apply {
+                addAction(Intent.ACTION_PACKAGE_ADDED); addAction(Intent.ACTION_PACKAGE_REMOVED)
+                addAction(Intent.ACTION_PACKAGE_CHANGED); addAction(Intent.ACTION_PACKAGE_REPLACED)
+                addDataScheme("package")
+            }, ContextCompat.RECEIVER_NOT_EXPORTED)
+        } catch (_: Exception) { listening.set(false) }
+    }
+
+    fun catalogGeneration(): Long = generation.get()
+
+    @Suppress("DEPRECATION")
+    private fun catalogKey(context: Context): CatalogKey = CatalogKey(
+        generation.get(), context.resources.configuration.locale.toLanguageTag(),
+        context.resources.displayMetrics.densityDpi,
+    )
+
+    /** Warm PM/bitmap/Palette work while the home screen is idle, not as part of the fade. */
+    fun prewarmDrawer(context: Context) {
+        startCatalogMonitor(context)
+        if (catalog?.key == catalogKey(context) || !warming.compareAndSet(false, true)) return
+        val app = context.applicationContext
+        prewarmExecutor.execute {
+            try { drawerCatalog(app, context.resources) } catch (_: Exception) { /* retry on open */ }
+            finally { warming.set(false) }
+        }
+    }
+
+    private fun drawerCatalog(context: Context, resources: android.content.res.Resources = context.resources): List<AppInfo> {
+        val requested = CatalogKey(generation.get(), resources.configuration.locale.toLanguageTag(), resources.displayMetrics.densityDpi)
+        catalog?.takeIf { it.key == requested }?.let { return it.entries }
+        // A single slow build is shared between the home prewarm and first drawer.
+        // Never acquire this worker lock from a main-thread invalidation.
+        synchronized(catalogBuildLock) {
+            catalog?.takeIf { it.key == requested }?.let { return it.entries }
+            val entries = getAllApps(context)
+            entries.forEach { NotificationDotColor.forIcon(it.key, it.icon) }
+            if (generation.get() == requested.generation) catalog = Catalog(requested, entries)
+            return entries
+        }
+    }
+
     /**
      * Clears every icon-related cache. Call after any change that alters how
      * icons look (icon shape/pack/override/background prefs) or which apps exist
      * (package add/remove/replace).
      */
     fun invalidateIconCaches() {
+        generation.incrementAndGet()
+        catalog = null
         renderedIconCache.evictAll()
         NotificationDotColor.clear()
         IconPackRepository.clearCaches()
@@ -56,7 +127,7 @@ object AppRepository {
                     label = ri.loadLabel(pm).toString(),
                     packageName = ai.packageName,
                     activityName = ai.name,
-                    icon = resolveIcon(context, prefs, key, ri.loadIcon(pm)),
+                    icon = resolveIcon(context, prefs, key) { ri.loadIcon(pm) },
                 )
             }
             .sortedBy { it.label.lowercase() }
@@ -66,7 +137,12 @@ object AppRepository {
     /** Apps shown to the user (hidden ones removed). */
     fun getVisibleApps(context: Context, prefs: LauncherPrefs): List<AppInfo> {
         val hidden = prefs.getHiddenKeys()
-        return getAllApps(context).filter { it.key !in hidden }
+        return drawerCatalog(context).filter { it.key !in hidden }.map { app ->
+            // A drawable cannot have two View callbacks/bounds; consumers get
+            // independent instances while reusing the cached bitmap/state.
+            val copy = app.icon.constantState?.newDrawable(context.resources)?.mutate() ?: app.icon
+            app.copy(icon = copy)
+        }
     }
 
     /**
@@ -88,7 +164,7 @@ object AppRepository {
                         label = ai.loadLabel(pm).toString(),
                         packageName = packageName,
                         activityName = ai.name,
-                        icon = resolveIcon(context, prefs, key, ai.loadIcon(pm)),
+                        icon = resolveIcon(context, prefs, key) { ai.loadIcon(pm) },
                     )
                 }
                 .sortedBy { it.activityName }
@@ -113,7 +189,7 @@ object AppRepository {
                 label = ai.loadLabel(pm).toString(),
                 packageName = component.packageName,
                 activityName = component.className,
-                icon = resolveIcon(context, prefs, key, ai.loadIcon(pm)),
+                icon = resolveIcon(context, prefs, key) { ai.loadIcon(pm) },
             )
         } catch (e: PackageManager.NameNotFoundException) {
             null
@@ -127,17 +203,17 @@ object AppRepository {
      * memoized in [renderedIconCache]; the raw/unshaped path isn't cached since
      * those drawables come straight from PM per query anyway.
      */
-    private fun resolveIcon(context: Context, prefs: LauncherPrefs, componentKey: String, fallback: Drawable): Drawable {
+    private fun resolveIcon(context: Context, prefs: LauncherPrefs, componentKey: String, fallback: () -> Drawable): Drawable {
         val shape = prefs.getIconShape()
         val wrapEnabled = prefs.isIconWrapEnabled(componentKey)
         if (!wrapEnabled || shape == LauncherPrefs.IconShape.NONE) {
-            return rawIcon(context, prefs, componentKey, fallback)
+            return rawIcon(context, prefs, componentKey, fallback())
         }
         val legacyBg = prefs.isLegacyIconBackgroundEnabled()
         val cacheKey = iconCacheKey(context, prefs, componentKey, shape, legacyBg)
         renderedIconCache.get(cacheKey)?.let { return BitmapDrawable(context.resources, it) }
 
-        val raw = rawIcon(context, prefs, componentKey, fallback)
+        val raw = rawIcon(context, prefs, componentKey, fallback())
         val rendered = IconShapeRenderer.render(
             context = context,
             source = raw,

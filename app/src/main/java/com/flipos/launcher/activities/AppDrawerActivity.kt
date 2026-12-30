@@ -3,6 +3,9 @@ package com.flipos.launcher.activities
 import com.flipos.launcher.R
 
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -16,6 +19,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.core.content.ContextCompat
+import androidx.core.view.doOnPreDraw
 import com.flipos.launcher.data.AppInfo
 import com.flipos.launcher.data.AppRepository
 import com.flipos.launcher.data.LauncherPrefs
@@ -66,6 +71,30 @@ class AppDrawerActivity : AppCompatActivity() {
     private var listMode = false
     private var gridColumns = GRID_COLUMNS
     private var pageSize = PAGE_SIZE
+    private var focusKey: String? = lastFocusKey
+    private var boundOnce = false
+    private var inputReady = false
+    private var animateEntry = false
+    private var focusTarget = 0
+    private var bindingGeneration = 0
+    private var pendingAttach: RecyclerView.OnChildAttachStateChangeListener? = null
+    private var pendingConfirmKey: String? = null
+    private data class CatalogStamp(val generation: Long, val hidden: Set<String>)
+    private var renderedStamp: CatalogStamp? = null
+    private var loadingStamp: CatalogStamp? = null
+    private var loaded = false
+    private fun stamp() = CatalogStamp(AppRepository.catalogGeneration(), prefs.getHiddenKeys())
+    private var lastBadgePackages: Set<String> = emptySet()
+    private var lastBadgesEnabled = true
+    private var receiverRegistered = false
+    private val packageReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            // Invalidate the in-progress bind immediately; do not launch a stale
+            // position while an app has just been installed or removed.
+            AppRepository.invalidateIconCaches()
+            refresh()
+        }
+    }
 
     /** The accent color applied this onCreate, so [onResume] can detect a change and [recreate]. */
     private var appliedAccentColor: LauncherPrefs.AccentColor? = null
@@ -75,6 +104,8 @@ class AppDrawerActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = LauncherPrefs(this)
+        AppRepository.startCatalogMonitor(this)
+        focusKey = savedInstanceState?.getString(STATE_FOCUS_KEY) ?: focusKey
         val accent = prefs.getAccentColor()
         appliedAccentColor = accent
         if (accent.themeOverlayRes != 0) theme.applyStyle(accent.themeOverlayRes, true)
@@ -88,12 +119,12 @@ class AppDrawerActivity : AppCompatActivity() {
         softKeys = findViewById(R.id.soft_keys)
         pageIndicator = findViewById(R.id.page_indicator)
         pageIndicator.animateChanges = prefs.isAnimationsEnabled()
-        if (F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()) && prefs.isAnimationsEnabled() && savedInstanceState == null) {
-            // Keep the bottom bar stable: fade only title, grid and page markers.
-            listOf(titleView, grid, pageIndicator).forEach { view ->
-                view.alpha = 0f
-                view.post { view.animate().alpha(1f).setDuration(150L).start() }
-            }
+        animateEntry = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()) &&
+            prefs.isAnimationsEnabled() && savedInstanceState == null
+        if (animateEntry) {
+            // Wait for the first measured, bound page before starting the fade.
+            // The fixed bottom bar is never part of the animation.
+            listOf(titleView, grid, pageIndicator).forEach { it.alpha = 0f }
         }
 
         // The window shows the wallpaper through a translucent overlay (see
@@ -110,24 +141,24 @@ class AppDrawerActivity : AppCompatActivity() {
         grid.isFocusable = false
 
         gridAdapter = AppGridAdapter(
-            onClick = { launchAppByKey(it.key) },
-            onLongClick = { showContextMenu(it) },
+            onClick = { if (inputReady) launchAppByKey(it.key) },
+            onLongClick = { if (inputReady) showContextMenu(it) },
             // Labels are gone from the grid; mirror the focused app's name
             // where "All Apps" normally sits so it's still identifiable.
-            onFocusChanged = { titleView.text = it.label },
+            onFocusChanged = { rememberFocus(it) },
             iconSizePercent = prefs.getIconSizePercent(),
             hasNotification = ::hasNotification,
         )
         listAdapter = ListRowAdapter(
-            onClick = { pos -> currentPageItems.getOrNull(pos)?.let { launchAppByKey(it.key) } },
-            onLongClick = { pos -> currentPageItems.getOrNull(pos)?.let { showContextMenu(it) } },
-            onFocusChanged = { pos -> currentPageItems.getOrNull(pos)?.let { titleView.text = it.label } },
+            onClick = { pos -> if (inputReady) currentPageItems.getOrNull(pos)?.let { launchAppByKey(it.key) } },
+            onLongClick = { pos -> if (inputReady) currentPageItems.getOrNull(pos)?.let { showContextMenu(it) } },
+            onFocusChanged = { pos -> currentPageItems.getOrNull(pos)?.let { rememberFocus(it) } },
         )
         grid.itemAnimator = null
         grid.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             val oldPageSize = pageSize
             updatePageSize()
-            if (oldPageSize != pageSize) refresh()
+            if (loaded && (oldPageSize != pageSize || !boundOnce)) bindRestored()
         }
 
         softKeys.setLabels(null, null, getString(R.string.softkey_options))
@@ -156,14 +187,37 @@ class AppDrawerActivity : AppCompatActivity() {
         // Icon size may have changed in Settings while backgrounded; push it to
         // the grid adapter and recompute page metrics before rebinding.
         if (F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())) {
-            wallpaperFrost = WallpaperFrost.Controller(softKeys, true).also { it.start() }
+            val controller = wallpaperFrost ?: WallpaperFrost.Controller(softKeys, true).also { wallpaperFrost = it }
+            controller.start()
+        } else {
+            wallpaperFrost?.stop()
+            wallpaperFrost = null
+        }
+        if (!receiverRegistered) {
+            ContextCompat.registerReceiver(this, packageReceiver, IntentFilter().apply {
+                addAction(Intent.ACTION_PACKAGE_ADDED); addAction(Intent.ACTION_PACKAGE_REMOVED)
+                addAction(Intent.ACTION_PACKAGE_CHANGED); addAction(Intent.ACTION_PACKAGE_REPLACED)
+                addDataScheme("package")
+            }, ContextCompat.RECEIVER_NOT_EXPORTED)
+            receiverRegistered = true
         }
         val sizePercent = prefs.getIconSizePercent()
         gridAdapter.setIconSizePercent(sizePercent)
         listAdapter.setDrawerListScale(sizePercent)
-        applyViewMode()
+        val oldPageSize = pageSize
+        val modeChanged = applyViewMode()
         updatePageSize()
-        refresh()
+        val badgePackages = NotificationCounts.packagesWithNotifications
+        val badgesEnabled = prefs.isIconNotificationDotEnabled()
+        val badgesChanged = badgePackages != lastBadgePackages || badgesEnabled != lastBadgesEnabled
+        lastBadgePackages = badgePackages
+        lastBadgesEnabled = badgesEnabled
+        if (loaded && renderedStamp == stamp()) {
+            if (modeChanged || oldPageSize != pageSize || badgesChanged) {
+                if (badgesChanged && !listMode) gridAdapter.notifyDataSetChanged()
+                bindRestored()
+            }
+        } else refresh()
     }
 
     override fun finish() {
@@ -176,19 +230,27 @@ class AppDrawerActivity : AppCompatActivity() {
 
     override fun onPause() {
         wallpaperFrost?.stop()
-        wallpaperFrost = null
+        pendingConfirmKey = null
+        if (receiverRegistered) unregisterReceiver(packageReceiver)
+        receiverRegistered = false
         super.onPause()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(STATE_FOCUS_KEY, focusKey)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onDestroy() {
+        clearPendingAttach()
         loader.cancel()
         super.onDestroy()
     }
 
     /** Swap layout manager/adapter to match the current Launcher Settings choice. */
-    private fun applyViewMode() {
+    private fun applyViewMode(): Boolean {
         val wantList = prefs.isDrawerListViewEnabled()
-        if (wantList == listMode && grid.adapter != null) return
+        if (wantList == listMode && grid.adapter != null) return false
         listMode = wantList
         // Page metrics differ between grid and list; start from the top so focus
         // and the dot indicator don't land on a now-nonexistent page.
@@ -196,6 +258,7 @@ class AppDrawerActivity : AppCompatActivity() {
         updatePageSize()
         grid.layoutManager = if (listMode) LinearLayoutManager(this) else GridLayoutManager(this, gridColumns)
         grid.adapter = if (listMode) listAdapter else gridAdapter
+        return true
     }
 
     private fun updatePageSize() {
@@ -223,19 +286,86 @@ class AppDrawerActivity : AppCompatActivity() {
     }
 
     private fun refresh() {
+        val wanted = stamp()
+        if (loadingStamp == wanted) return
+        loadingStamp = wanted
+        inputReady = false
+        pendingConfirmKey = null
         loader.load(
-            produce = { AppRepository.getVisibleApps(this, prefs) },
+            produce = { runCatching { AppRepository.getVisibleApps(this, prefs) }.getOrNull() },
             consume = { apps ->
                 if (isDestroyed) return@load
-                allApps = apps
-                if (listMode) {
-                    bindList()
-                } else {
-                    val maxPage = (totalPages() - 1).coerceAtLeast(0)
-                    bindPage(currentPage.coerceIn(0, maxPage))
+                loadingStamp = null
+                // An invalidation while PM was working must not install stale data.
+                if (stamp() != wanted) {
+                    refresh()
+                    return@load
                 }
+                if (apps == null) {
+                    if (!loaded) { loaded = true; allApps = emptyList() }
+                    bindRestored()
+                    return@load
+                }
+                renderedStamp = wanted
+                allApps = apps
+                loaded = true
+                if (grid.width > 0 && grid.height > 0) bindRestored()
             },
         )
+    }
+
+    /** Restore the specific component, not a recycled position or app label. */
+    private fun bindRestored() {
+        val previous = currentPage * pageSize + focusTarget
+        val found = focusKey?.let { key -> allApps.indexOfFirst { it.key == key } } ?: -1
+        val absolute = if (found >= 0) found else previous.coerceIn(0, (allApps.size - 1).coerceAtLeast(0))
+        if (listMode) bindList(absolute) else bindPage(absolute / pageSize, absolute % pageSize)
+    }
+
+    private fun rememberFocus(app: AppInfo) {
+        if (!inputReady) return
+        focusTarget = currentPageItems.indexOfFirst { it.key == app.key }.takeIf { it >= 0 } ?: focusTarget
+        focusKey = app.key
+        lastFocusKey = app.key
+        titleView.text = app.label
+    }
+
+    private fun startBind(): Int {
+        boundOnce = true
+        inputReady = false
+        pendingConfirmKey = null
+        clearPendingAttach()
+        return ++bindingGeneration
+    }
+
+    private fun finishBind(generation: Int, target: Int) {
+        grid.post {
+            if (generation != bindingGeneration || isDestroyed) return@post
+            val app = currentPageItems.getOrNull(target)
+            if (app != null) {
+                focusTarget = target
+                focusKey = app.key
+                lastFocusKey = app.key
+                titleView.text = app.label
+                focusItemAt(target)
+            } else {
+                titleView.setText(R.string.title_all_apps)
+                focusKey = null
+            }
+            // Ensure the first layout containing the actual icon views has
+            // completed before animating. No PM query or icon palette work begins here.
+            grid.doOnPreDraw {
+                if (generation != bindingGeneration || isDestroyed) return@doOnPreDraw
+                inputReady = true
+                if (animateEntry) {
+                    animateEntry = false
+                    listOf(titleView, grid, pageIndicator).forEach { view ->
+                        view.animate().alpha(1f).setDuration(150L).start()
+                    }
+                }
+            }
+            grid.invalidate()
+        }
     }
 
     private fun hasNotification(app: AppInfo): Boolean =
@@ -246,10 +376,13 @@ class AppDrawerActivity : AppCompatActivity() {
 
     /** Bind the full app list in one go - no pages, no dots, just a normal scroll. */
     private fun bindList(focusPosition: Int? = null) {
+        val generation = startBind()
+        currentPage = 0
         currentPageItems = allApps
         listAdapter.submit(
             currentPageItems.map {
                 Row(
+                    id = it.key,
                     title = it.label,
                     icon = it.icon,
                     keepWhiteTitle = true,
@@ -258,30 +391,22 @@ class AppDrawerActivity : AppCompatActivity() {
             },
         )
         pageIndicator.visibility = View.GONE
-        grid.post {
-            if (currentPageItems.isEmpty()) return@post
-            focusItemAt(focusPosition?.coerceIn(0, currentPageItems.size - 1) ?: 0)
-        }
+        finishBind(generation, focusPosition?.coerceIn(0, (currentPageItems.size - 1).coerceAtLeast(0)) ?: 0)
     }
 
     /** Swap the grid's contents to [page] and re-sync the dot indicator. */
     private fun bindPage(page: Int, focusPosition: Int? = null) {
-        currentPage = page
-        val start = page * pageSize
+        val generation = startBind()
+        currentPage = page.coerceIn(0, totalPages() - 1)
+        val start = currentPage * pageSize
         val end = min(start + pageSize, allApps.size)
         currentPageItems = if (start < end) allApps.subList(start, end) else emptyList()
         gridAdapter.submit(currentPageItems)
-
         val pages = totalPages()
         pageIndicator.visibility = if (pages > 1) View.VISIBLE else View.GONE
         pageIndicator.setPageCount(pages)
-        pageIndicator.setCurrentPage(page)
-
-        grid.post {
-            if (currentPageItems.isEmpty()) return@post
-            val target = focusPosition?.coerceAtMost(currentPageItems.size - 1) ?: 0
-            focusItemAt(target)
-        }
+        pageIndicator.setCurrentPage(currentPage)
+        finishBind(generation, focusPosition?.coerceIn(0, (currentPageItems.size - 1).coerceAtLeast(0)) ?: 0)
     }
 
     /**
@@ -292,21 +417,36 @@ class AppDrawerActivity : AppCompatActivity() {
      * Android would "rescue" focus onto whatever view happens to be visible
      * (the top row) instead of leaving the request pending.
      */
+    private fun clearPendingAttach() {
+        pendingAttach?.let { grid.removeOnChildAttachStateChangeListener(it) }
+        pendingAttach = null
+    }
+
     private fun focusItemAt(target: Int) {
         val lm = grid.layoutManager ?: return
+        clearPendingAttach()
+        focusTarget = target
+        currentPageItems.getOrNull(target)?.let {
+            focusKey = it.key
+            lastFocusKey = it.key
+            titleView.text = it.label
+        }
         lm.findViewByPosition(target)?.let {
             it.requestFocus()
             return
         }
-        grid.scrollToPosition(target)
-        grid.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
+        val generation = bindingGeneration
+        val listener = object : RecyclerView.OnChildAttachStateChangeListener {
             override fun onChildViewAttachedToWindow(view: View) {
-                if (grid.getChildAdapterPosition(view) != target) return
-                grid.removeOnChildAttachStateChangeListener(this)
+                if (generation != bindingGeneration || grid.getChildAdapterPosition(view) != target) return
+                clearPendingAttach()
                 view.requestFocus()
             }
             override fun onChildViewDetachedFromWindow(view: View) = Unit
-        })
+        }
+        pendingAttach = listener
+        grid.addOnChildAttachStateChangeListener(listener)
+        grid.scrollToPosition(target)
     }
 
     /** Flip to [page], keeping the focused column and landing on the matching row. */
@@ -382,16 +522,18 @@ class AppDrawerActivity : AppCompatActivity() {
     // --------------------------------------------------------------- Actions
 
     private fun focusedPosition(): Int {
-        val child = grid.focusedChild ?: return 0
+        val child = grid.focusedChild ?: return focusTarget
         val pos = grid.getChildAdapterPosition(child)
-        return if (pos == RecyclerView.NO_POSITION) 0 else pos
+        return if (pos == RecyclerView.NO_POSITION || pendingAttach != null) focusTarget else pos
     }
 
     private fun openFocused() {
+        if (!inputReady) return
         currentPageItems.getOrNull(focusedPosition())?.let { launchAppByKey(it.key) }
     }
 
     private fun optionsForFocused() {
+        if (!inputReady) return
         currentPageItems.getOrNull(focusedPosition())?.let { showContextMenu(it) }
     }
 
@@ -478,6 +620,35 @@ class AppDrawerActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (::softKeys.isInitialized && softKeys.dispatchF21MenuKeys(event)) return true
+        if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) {
+            if (!inputReady) { pendingConfirmKey = null; return true }
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> {
+                    if (event.repeatCount == 0) pendingConfirmKey = currentPageItems.getOrNull(focusedPosition())?.key
+                    else if (event.isLongPress && pendingConfirmKey != null) {
+                        val key = pendingConfirmKey
+                        pendingConfirmKey = null
+                        currentPageItems.firstOrNull { it.key == key }?.let { showContextMenu(it) }
+                    }
+                }
+                KeyEvent.ACTION_UP -> {
+                    val key = pendingConfirmKey
+                    pendingConfirmKey = null
+                    // A focus/layout/package change between down and up cancels OK.
+                    if (!event.isCanceled && key != null && key == currentPageItems.getOrNull(focusedPosition())?.key)
+                        launchAppByKey(key)
+                }
+            }
+            return true
+        }
+        if (event.keyCode in listOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            if (event.action == KeyEvent.ACTION_DOWN && inputReady) {
+                pendingConfirmKey = null
+                onKeyDown(event.keyCode, event)
+            }
+            return true
+        }
         return super.dispatchKeyEvent(event)
     }
 
@@ -487,6 +658,8 @@ class AppDrawerActivity : AppCompatActivity() {
         // so holding the D-pad rolls through the grid/list and picks up speed.
         if (event.repeatCount > 0 && isRepeatGuardedKey(keyCode)) return true
         val step = repeatStep(event)
+        if (!inputReady && (keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 ||
+                keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SOFT_RIGHT)) return true
         when (keyCode) {
             in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 -> {
                 // Only the grid has a fixed nine-per-page shape for this
@@ -533,5 +706,7 @@ class AppDrawerActivity : AppCompatActivity() {
     companion object {
         private const val GRID_COLUMNS = 3
         private const val PAGE_SIZE = 9
+        private const val STATE_FOCUS_KEY = "drawer_focus_key"
+        private var lastFocusKey: String? = null
     }
 }

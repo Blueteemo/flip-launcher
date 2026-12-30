@@ -14,6 +14,7 @@ import com.flipos.launcher.data.LauncherPrefs
 import com.flipos.launcher.ui.ListRowAdapter
 import com.flipos.launcher.ui.Row
 import com.flipos.launcher.util.F21HomeKeys
+import com.flipos.launcher.util.HomeSoftKeyTarget
 
 /** Home screen key bindings and shortcut management. */
 class HomeKeysSettingsActivity : BaseListActivity() {
@@ -90,10 +91,8 @@ class HomeKeysSettingsActivity : BaseListActivity() {
     }
 
     private fun refreshRows() {
-        val leftLabel = prefs.getLeftKeyApp()?.let { AppRepository.resolveComponent(this, it)?.label }
-            ?: getString(R.string.settings_left_key_notices)
-        val rightLabel = prefs.getRightKeyApp()?.let { AppRepository.resolveComponent(this, it)?.label }
-            ?: getString(R.string.settings_right_key_contacts)
+        val leftLabel = keyLabel(false)
+        val rightLabel = keyLabel(true)
         val backLabel = prefs.getBackLongPressApp()?.let { AppRepository.resolveComponent(this, it)?.label }
             ?: getString(R.string.back_longpress_not_set)
 
@@ -142,37 +141,39 @@ class HomeKeysSettingsActivity : BaseListActivity() {
             .show()
     }
 
-    private fun chooseRightKey() {
-        val items = mutableListOf(getString(R.string.back_longpress_choose))
-        if (prefs.getRightKeyApp() != null) items.add(getString(R.string.settings_right_key_contacts))
-        AlertDialog.Builder(this)
-            .setTitle(R.string.settings_right_key)
-            .setItems(items.toTypedArray()) { _, which ->
-                when (which) {
-                    0 -> pickRightKeyApp.launch(Intent(this, AppPickerActivity::class.java))
-                    1 -> {
-                        prefs.setRightKeyApp(null)
-                        Toast.makeText(this, R.string.settings_right_key_cleared, Toast.LENGTH_SHORT).show()
-                        refreshRows()
-                    }
-                }
-            }
-            .show()
+    private fun keyLabel(right: Boolean): String {
+        val target = HomeSoftKeyTarget.resolve(
+            if (right) prefs.getRightKeyApp() else prefs.getLeftKeyApp(),
+            right, F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()),
+        )
+        return when (target) {
+            HomeSoftKeyTarget.NOTICES -> getString(R.string.cc_notification)
+            HomeSoftKeyTarget.CONTACTS -> getString(R.string.cc_contacts)
+            HomeSoftKeyTarget.CONTROL_CENTER -> getString(R.string.control_center)
+            else -> AppRepository.resolveComponent(this, target)?.label ?: getString(R.string.cc_unknown)
+        }
     }
 
-    private fun chooseLeftKey() {
-        val items = mutableListOf(getString(R.string.back_longpress_choose))
-        if (prefs.getLeftKeyApp() != null) items.add(getString(R.string.settings_left_key_notices))
+    private fun chooseRightKey() = chooseSoftKey(true)
+    private fun chooseLeftKey() = chooseSoftKey(false)
+
+    private fun chooseSoftKey(right: Boolean) {
+        val targets = listOf(HomeSoftKeyTarget.NOTICES, HomeSoftKeyTarget.CONTACTS,
+            HomeSoftKeyTarget.CONTROL_CENTER, null)
+        val items = arrayOf(
+            getString(R.string.cc_notification), getString(R.string.cc_contacts),
+            getString(R.string.control_center), getString(R.string.cc_profile_default),
+            getString(R.string.cc_choose_app),
+        )
         AlertDialog.Builder(this)
-            .setTitle(R.string.settings_left_key)
-            .setItems(items.toTypedArray()) { _, which ->
-                when (which) {
-                    0 -> pickLeftKeyApp.launch(Intent(this, AppPickerActivity::class.java))
-                    1 -> {
-                        prefs.setLeftKeyApp(null)
-                        Toast.makeText(this, R.string.settings_left_key_cleared, Toast.LENGTH_SHORT).show()
-                        refreshRows()
-                    }
+            .setTitle(if (right) R.string.settings_right_key else R.string.settings_left_key)
+            .setItems(items) { _, which ->
+                if (which == targets.size) {
+                    (if (right) pickRightKeyApp else pickLeftKeyApp)
+                        .launch(Intent(this, AppPickerActivity::class.java))
+                } else {
+                    if (right) prefs.setRightKeyApp(targets[which]) else prefs.setLeftKeyApp(targets[which])
+                    refreshRows()
                 }
             }
             .show()

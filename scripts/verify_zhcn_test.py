@@ -146,9 +146,13 @@ def check_apk(aapt, apk):
     require(not launch, "Built manifest exposes a standalone LAUNCHER")
     require(len(settings)==1 and is_false(attr(settings[0],"exported")) and
             not children(settings[0],"intent-filter"), "Built Settings is not internal-only")
-    # Protect the original permission footprint; build-time AndroidX receiver permission is app-specific.
+    # Only the existing wallpaper/AndroidX plus documented control-center permissions are allowed.
     permissions = {attr(p,"name") for p in children(manifest,"uses-permission")}
-    require(permissions <= {"android.permission.SET_WALLPAPER", APP_ID+".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"},
+    require(permissions <= {"android.permission.SET_WALLPAPER", APP_ID+".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+        "android.permission.ACCESS_WIFI_STATE", "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.BLUETOOTH", "android.permission.BLUETOOTH_CONNECT", "android.permission.CAMERA",
+        "android.permission.WRITE_SETTINGS", "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.ACCESS_NOTIFICATION_POLICY"},
             f"Unexpected runtime permissions: {permissions}")
     print(f"APK OK: {APP_ID}; identifiable Test label; exported MAIN/HOME/DEFAULT preserved; Settings internal; zero LAUNCHER activities; permissions {sorted(permissions)}")
 
