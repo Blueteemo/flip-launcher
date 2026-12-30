@@ -275,7 +275,8 @@ try:
     dump("24-en-notification-settings")
     shell("input","keyevent","4");wait_panel()
     tap(node(dump("25-en-settings"),label="Home Screen & Keys"));wait_panel()
-    dump("26-en-home-keys")
+    en_keys = dump("26-en-home-keys")
+    assert node(en_keys, rid="title").get("text") == "Home Screen & Keys"
     shell("input","keyevent","4");wait_panel()
     settings=dump("27-en-settings")
     try:
@@ -327,12 +328,16 @@ try:
     x,y=(a+c)//2,(b+d)//2
     shell("input","swipe",str(x),str(y),str(x),str(y),"800");wait_panel()
     zh_settings=dump("36-zh-settings-readable")
+    assert node(zh_settings, rid="title").get("text") == "设置"
     shell("input","keyevent","20");wait_panel()
     focused=dump("37-zh-settings-focus")
     assert any(n.get("focused")=="true" for n in focused.iter("node"))
     shell("input","keyevent","23");wait_panel()
     assert "AppearanceSettingsActivity" in resumed(), resumed()
-    dump("38-zh-appearance-readable")
+    zh_appearance = dump("38-zh-appearance-readable")
+    assert node(zh_appearance, rid="title").get("text") == "外观"
+    shell("input","swipe","240","448","240","124","450");wait_panel()
+    dump("38-zh-appearance-scroll")
     shell("input","keyevent","4");wait_panel()
     tap(node(dump("39-zh-settings"),label="主屏幕与按键"));wait_panel()
     tap(node(dump("40-zh-home-keys"),label="按键适配"));wait_panel()

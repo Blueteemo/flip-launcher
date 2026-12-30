@@ -5,10 +5,12 @@ import com.flipos.launcher.R
 import android.os.Bundle
 import android.os.Build
 import android.graphics.Color
+import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.flipos.launcher.ui.WallpaperFrost
@@ -104,15 +106,29 @@ abstract class BaseListActivity : AppCompatActivity() {
             titleView.setPadding(px(22), 0, px(18), 0)
             titleView.setTextColor(0xFFF4F7FC.toInt())
             titleView.setTextSize(TypedValue.COMPLEX_UNIT_PX,
-                33 * scale * resources.configuration.fontScale.coerceIn(.85f, 1.15f))
+                30 * scale * resources.configuration.fontScale.coerceIn(.85f, 1.15f))
+            titleView.setTypeface(Typeface.DEFAULT, Typeface.NORMAL)
             titleView.includeFontPadding = false
-            titleView.layoutParams = titleView.layoutParams.apply { height = px(56) }
+            // Keep the original 56px heading allocation; the stationary line
+            // takes its last physical pixel rather than shrinking the list.
+            titleView.layoutParams = titleView.layoutParams.apply { height = px(56) - px(1) }
+            (titleView.parent as LinearLayout).addView(View(this).apply {
+                setBackgroundColor(0x32E6EDF6)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                isFocusable = false
+            }, 1, LinearLayout.LayoutParams(-1, px(1)).apply {
+                marginStart = px(22)
+                marginEnd = px(22)
+            })
             softKeys.setWallpaperBacked()
             listView.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
                 override fun onChildViewAttachedToWindow(view: View) {
                     if (view.id == R.id.section_title && view is TextView) {
                         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                        view.setPaddingRelative(view.paddingStart, px(10), view.paddingEnd, px(4))
+                        view.setTypeface(Typeface.DEFAULT, Typeface.NORMAL)
+                        val inset = resources.getDimensionPixelSize(R.dimen.row_margin_horizontal) +
+                            resources.getDimensionPixelSize(R.dimen.row_padding_horizontal)
+                        view.setPaddingRelative(inset, px(10), inset, px(4))
                         return
                     }
                     // Readability prototype: increase actual body labels, not
