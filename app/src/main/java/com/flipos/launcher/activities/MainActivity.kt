@@ -8,7 +8,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
-import android.graphics.drawable.TransitionDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -19,7 +18,6 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
@@ -35,7 +33,6 @@ import com.flipos.launcher.data.AppRepository
 import com.flipos.launcher.data.LauncherPrefs
 import com.flipos.launcher.data.NotificationCounts
 import com.flipos.launcher.ui.HomeRailAdapter
-import com.flipos.launcher.ui.DrawerMotion
 import com.flipos.launcher.ui.F21SoftKeyVisuals
 import com.flipos.launcher.ui.WallpaperFrost
 import com.flipos.launcher.ui.RailItem
@@ -68,9 +65,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rail: RecyclerView
     private lateinit var appMenuButton: ImageView
     private lateinit var homeRoot: View
-    private lateinit var homeClockContent: View
-    private var returningFromDrawer = false
-    private var homeBackgroundTransition: TransitionDrawable? = null
     private data class HomeDataStamp(val generation: Long, val shortcuts: List<String>,
         val left: String, val right: String)
     private var homeDataStamp: HomeDataStamp? = null
@@ -168,7 +162,6 @@ class MainActivity : AppCompatActivity() {
         }
         setContentView(R.layout.activity_main)
         homeRoot = findViewById(R.id.home_root)
-        homeClockContent = findViewById(R.id.home_clock_content)
 
         clock = findViewById(R.id.clock)
         ampm = findViewById(R.id.ampm)
@@ -284,24 +277,6 @@ class MainActivity : AppCompatActivity() {
             wallpaperFrost = null
         }
         focusAppMenu()
-        if (returningFromDrawer) {
-            returningFromDrawer = false
-            if (f21 && prefs.isAnimationsEnabled()) {
-                // Reverse the menu's direction while wallpaper shading returns
-                // from drawer to home. Start together; footer/status icons stay fixed.
-                homeBackgroundTransition = DrawerMotion.background(this, toDrawer = false).also {
-                    window.setBackgroundDrawable(it)
-                    it.startTransition(DrawerMotion.DURATION_MS.toInt())
-                }
-                listOf(rail, homeClockContent).forEach { view ->
-                    view.alpha = DrawerMotion.ENTRY_ALPHA
-                    view.translationY = -DrawerMotion.offset(this)
-                    view.animate().alpha(1f).translationY(0f)
-                        .setDuration(DrawerMotion.DURATION_MS)
-                        .setInterpolator(DecelerateInterpolator(1.7f)).start()
-                }
-            }
-        }
         NotificationCounts.addListener(notifListener)
         updateNotifSummary()
         val packages = NotificationCounts.packagesWithNotifications
@@ -318,13 +293,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        if (::rail.isInitialized && ::homeClockContent.isInitialized) {
-            listOf(rail, homeClockContent).forEach { it.animate().cancel(); it.alpha = 1f; it.translationY = 0f }
-        }
-        if (homeBackgroundTransition != null) {
-            window.setBackgroundDrawableResource(R.drawable.bg_home_scrim)
-            homeBackgroundTransition = null
-        }
         pendingF21HomeKey = null
         resetF21DigitPress()
         wallpaperFrost?.stop()
@@ -437,7 +405,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun openAppDrawer() {
         val f21 = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())
-        returningFromDrawer = f21
         startActivity(Intent(this, AppDrawerActivity::class.java))
         // F21 uses content-only fades. Never animate the entire Activity window.
         if (f21) overridePendingTransition(0, 0)
@@ -515,7 +482,7 @@ class MainActivity : AppCompatActivity() {
     private fun keyLabel(right: Boolean): String = when (val target = homeKeyTarget(right)) {
         HomeSoftKeyTarget.NOTICES -> getString(R.string.softkey_notifications)
         HomeSoftKeyTarget.CONTACTS -> getString(R.string.softkey_contacts)
-        HomeSoftKeyTarget.CONTROL_CENTER -> getString(R.string.control_center)
+        HomeSoftKeyTarget.CONTROL_CENTER -> getString(R.string.softkey_quick_controls)
         else -> AppRepository.resolveComponent(this, target)?.label
             ?: getString(if (right) R.string.softkey_contacts else R.string.softkey_notifications)
     }

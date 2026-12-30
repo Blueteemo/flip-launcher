@@ -81,11 +81,31 @@ def check_source():
     require("homeRoot.requestFocus()" in main and "currentFocus != homeRoot" in main
             and "appMenuButton.getLocationOnScreen(location)" in main,
             "Home blank-space touch must clear the menu focus without breaking hardware OK")
-    require("listOf(rail, homeClockContent).forEach" in main
-            and "listOf(titleView, grid, pageIndicator).forEach" in drawer
+    control = (src / "ControlCenterActivity.kt").read_text()
+    layout = ET.parse(MAIN / "res/layout/activity_app_drawer.xml").getroot()
+    require(len(layout) == 2 and layout[0].get(ANDROID+"id") == "@+id/drawer_content"
+            and layout[0].get(ANDROID+"layout_weight") == "1"
+            and layout[1].get(ANDROID+"id") == "@+id/soft_keys",
+            "Drawer content plane must exclude the fixed footer")
+    motion = (MAIN / "java/com/flipos/launcher/ui/DrawerMotion.kt").read_text()
+    require("DURATION_MS = 180L" in motion and "EXIT_MS = 160L" in motion
+            and "DRAWER(0.96f, 0f)" in motion and "PANEL(1f, 18f)" in motion
+            and "FADE(1f, 0f)" in motion and "translationY = 0f" in motion,
+            "Approved scale/right-slide geometry or fade fallback changed")
+    require(all("DrawerMotion.enter(motionContent)" in activity
+                and "DrawerMotion.exit(motionContent" in activity
+                and "motionContent.postOnAnimation" in activity
+                and "overridePendingTransition(0, 0)" in activity
+                and "::finishNow" in activity
+                for activity in [drawer, control])
+            and "root.addView(footer" in control
+            and "motionContent.addView(heading" in control
+            and "motionContent.addView(panel" in control
             and "overridePendingTransition(0, 0)" in main
-            and "overridePendingTransition(0, 0)" in drawer,
-            "F21 drawer transition must animate content only, not the footer/window")
+            and "DrawerMotion.enter" not in main
+            and "getString(R.string.softkey_quick_controls)" in main
+            and "text(getString(R.string.control_center)" in control,
+            "F21 motion must start after content preparation, reverse before finish, and leave bars fixed")
     print(f"Source OK: {len(base)} default + {len(zh)} Simplified Chinese strings; {len(refs)} references; internal Settings and both launcher switch routes unchanged.")
 
 def parsed_xmltree(text):

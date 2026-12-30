@@ -200,6 +200,7 @@
     <string name="language_system">Follow system</string>
     <string name="language_english">English</string>
     <string name="language_simplified_chinese">简体中文</string>
+    <string name="softkey_quick_controls">Quick controls</string>
     <string name="control_center">Control center</string>
     <string name="cc_notification">Notifications</string>
     <string name="cc_contacts">Contacts</string>

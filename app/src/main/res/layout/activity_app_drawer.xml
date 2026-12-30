@@ -5,49 +5,60 @@
     android:fitsSystemWindows="true"
     android:orientation="vertical">
 
-    <TextView
-        android:id="@+id/title"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center"
-        android:ellipsize="end"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:paddingTop="10dp"
-        android:paddingBottom="10dp"
-        android:singleLine="true"
-        android:text="@string/title_all_apps"
-        android:textColor="@color/kai_text"
-        android:textSize="@dimen/screen_title"
-        android:textStyle="bold" />
-
-    <FrameLayout
+    <!-- The title, app grid and page dots move as a single content plane.
+         Weight and measurements are unchanged; soft keys stay outside. -->
+    <LinearLayout
+        android:id="@+id/drawer_content"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_weight="1"
+        android:orientation="vertical">
 
-        <!-- Full screen width so the grid's columns center on the screen itself,
-             not on the space left over after the indicator - the indicator
-             floats on top of it instead of sharing the row. -->
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/apps_grid"
+        <TextView
+            android:id="@+id/title"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:clipToPadding="false"
-            android:descendantFocusability="afterDescendants"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp" />
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:ellipsize="end"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingTop="10dp"
+            android:paddingBottom="10dp"
+            android:singleLine="true"
+            android:text="@string/title_all_apps"
+            android:textColor="@color/kai_text"
+            android:textSize="@dimen/screen_title"
+            android:textStyle="bold" />
 
-        <com.flipos.launcher.ui.PageIndicatorView
-            android:id="@+id/page_indicator"
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:layout_gravity="end|center_vertical"
-            android:paddingEnd="@dimen/space_xs" />
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
 
-    </FrameLayout>
+            <!-- Full screen width so the grid's columns center on the screen itself,
+                 not on the space left over after the indicator - the indicator
+                 floats on top of it instead of sharing the row. -->
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/apps_grid"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:descendantFocusability="afterDescendants"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp" />
+
+            <com.flipos.launcher.ui.PageIndicatorView
+                android:id="@+id/page_indicator"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:layout_gravity="end|center_vertical"
+                android:paddingEnd="@dimen/space_xs" />
+
+        </FrameLayout>
+
+    </LinearLayout>
 
     <com.flipos.launcher.ui.SoftKeyBar
         android:id="@+id/soft_keys"

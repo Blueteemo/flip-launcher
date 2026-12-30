@@ -29,7 +29,6 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
-import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -44,6 +43,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnPreDraw
 import com.flipos.launcher.R
 import com.flipos.launcher.data.LauncherPrefs
+import com.flipos.launcher.ui.DrawerMotion
 import com.flipos.launcher.ui.SoftKeyBar
 import com.flipos.launcher.ui.WallpaperFrost
 import com.flipos.launcher.util.ControlCenterNavigation
@@ -56,6 +56,8 @@ import kotlin.math.roundToInt
 class ControlCenterActivity : AppCompatActivity() {
     private lateinit var prefs: LauncherPrefs
     private lateinit var root: LinearLayout
+    private lateinit var motionContent: LinearLayout
+    private var closing = false
     private lateinit var footer: SoftKeyBar
     private lateinit var brightness: Slider
     private lateinit var volume: Slider
@@ -132,11 +134,18 @@ class ControlCenterActivity : AppCompatActivity() {
         }
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
+        motionContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            // Clip only the animated content plane; stationary footer/status remain outside.
+            clipChildren = false
+            clipToPadding = false
+        }
+        root.addView(motionContent, LinearLayout.LayoutParams(-1, 0, 1f))
         val heading = text(getString(R.string.control_center), 30, white).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setPadding(px(22), 0, px(18), 0)
         }
-        root.addView(heading, LinearLayout.LayoutParams(-1, px(56)))
+        motionContent.addView(heading, LinearLayout.LayoutParams(-1, px(56)))
 
         // Reference: 480 x 640 design coordinates, 18px sides, 12px row gaps,
         // 15px footer gap. Weights consume *all* available vertical space rather
@@ -147,7 +156,7 @@ class ControlCenterActivity : AppCompatActivity() {
             clipChildren = false
             clipToPadding = false
         }
-        root.addView(panel, LinearLayout.LayoutParams(-1, 0, 1f))
+        motionContent.addView(panel, LinearLayout.LayoutParams(-1, 0, 1f))
         val definitions = listOf(
             Triple(R.drawable.ic_cc_wifi, R.string.cc_wifi, ::openWifi),
             Triple(R.drawable.ic_cc_bluetooth, R.string.cc_bluetooth, ::openBluetooth),
@@ -195,11 +204,10 @@ class ControlCenterActivity : AppCompatActivity() {
         frost = WallpaperFrost.Controller(root, true, fullPanel = true)
         if (F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()) &&
             prefs.isAnimationsEnabled() && savedInstanceState == null) {
-            listOf(heading, panel).forEach { it.alpha = 0.82f }
-            root.doOnPreDraw {
-                listOf(heading, panel).forEach { view ->
-                    view.animate().alpha(1f).setDuration(100L)
-                        .setInterpolator(DecelerateInterpolator(1.7f)).start()
+            DrawerMotion.prepare(motionContent, DrawerMotion.PANEL_STYLE)
+            motionContent.doOnPreDraw {
+                motionContent.postOnAnimation {
+                    if (!closing && active && !isDestroyed && !isFinishing) DrawerMotion.enter(motionContent)
                 }
             }
         }
@@ -217,6 +225,8 @@ class ControlCenterActivity : AppCompatActivity() {
 
     override fun onPause() {
         active = false
+        if (::motionContent.isInitialized) DrawerMotion.reset(motionContent)
+        if (closing && !isFinishing) finishNow()
         handler.removeCallbacks(ticker)
         frost?.stop()
         if (torchRegistered) runCatching { cm?.unregisterTorchCallback(torchCallback) }
@@ -227,10 +237,22 @@ class ControlCenterActivity : AppCompatActivity() {
     }
 
     override fun finish() {
+        if (closing || isFinishing) return
+        if (::motionContent.isInitialized && active && motionContent.isLaidOut &&
+            F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()) && prefs.isAnimationsEnabled()) {
+            closing = true
+            DrawerMotion.exit(motionContent, DrawerMotion.PANEL_STYLE, ::finishNow)
+        } else finishNow()
+    }
+
+    private fun finishNow() {
         super.finish()
         if (::prefs.isInitialized && (!prefs.isAnimationsEnabled() ||
                 F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()))) overridePendingTransition(0, 0)
     }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean =
+        closing || super.dispatchTouchEvent(event)
 
     override fun onDestroy() {
         statusLoader.cancel()
@@ -598,6 +620,7 @@ class ControlCenterActivity : AppCompatActivity() {
     private fun unavailable() { Toast.makeText(this, R.string.cc_action_failed, Toast.LENGTH_SHORT).show() }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (closing) return true
         if (::footer.isInitialized && footer.dispatchF21MenuKeys(event)) return true
         // Capture directional events before Android geometric search on variable-sized cells.
         val dir = when (event.keyCode) {

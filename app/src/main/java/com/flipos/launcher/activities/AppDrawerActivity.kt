@@ -14,7 +14,6 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewTreeObserver
-import android.view.animation.DecelerateInterpolator
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -78,6 +77,9 @@ class AppDrawerActivity : AppCompatActivity() {
     private var focusKey: String? = lastFocusKey
     private var boundOnce = false
     private var inputReady = false
+    private lateinit var motionContent: View
+    private var closing = false
+    private var resumedForMotion = false
     private var animateEntry = false
     private var backgroundTransition: TransitionDrawable? = null
     private var focusTarget = 0
@@ -119,6 +121,7 @@ class AppDrawerActivity : AppCompatActivity() {
         }
         setContentView(R.layout.activity_app_drawer)
 
+        motionContent = findViewById(R.id.drawer_content)
         grid = findViewById(R.id.apps_grid)
         titleView = findViewById(R.id.title)
         softKeys = findViewById(R.id.soft_keys)
@@ -127,17 +130,12 @@ class AppDrawerActivity : AppCompatActivity() {
         animateEntry = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()) &&
             prefs.isAnimationsEnabled() && savedInstanceState == null
         if (animateEntry) {
-            // The same wallpaper starts at Home's scrim, then darkens smoothly
-            // while measured content moves a few dp upward. No whole-window
-            // animation, no zero-alpha frame, no moving footer/status icons.
+            // Stable wallpaper and footer; scale the whole measured content plane.
             backgroundTransition = DrawerMotion.background(this, toDrawer = true).also {
                 window.setBackgroundDrawable(it)
             }
             pageIndicator.animateChanges = false
-            listOf(titleView, grid, pageIndicator).forEach {
-                it.alpha = DrawerMotion.ENTRY_ALPHA
-                it.translationY = DrawerMotion.offset(this)
-            }
+            DrawerMotion.prepare(motionContent, DrawerMotion.DRAWER_STYLE)
         }
 
         // The window shows the wallpaper through a translucent overlay (see
@@ -198,6 +196,7 @@ class AppDrawerActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        resumedForMotion = true
         refreshDrawerCenterLabel()
         softKeys.refreshKeyProfile()
         if (prefs.getAccentColor() != appliedAccentColor) {
@@ -250,14 +249,37 @@ class AppDrawerActivity : AppCompatActivity() {
     }
 
     override fun finish() {
-        super.finish()
-        if (::prefs.isInitialized && F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())) {
-            // Home animates its own content as it resumes; do not fade the footer.
-            overridePendingTransition(0, 0)
-        }
+        if (closing || isFinishing) return
+        if (::motionContent.isInitialized && resumedForMotion && inputReady &&
+            F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()) && prefs.isAnimationsEnabled()) {
+            closing = true
+            inputReady = false
+            pendingConfirmKey = null
+            val background = backgroundTransition
+            if (background != null) background.reverseTransition(DrawerMotion.EXIT_MS.toInt())
+            else DrawerMotion.background(this, toDrawer = false).let {
+                window.setBackgroundDrawable(it)
+                it.startTransition(DrawerMotion.EXIT_MS.toInt())
+            }
+            DrawerMotion.exit(motionContent, DrawerMotion.DRAWER_STYLE, ::finishNow)
+        } else finishNow()
     }
 
+    private fun finishNow() {
+        super.finish()
+        if (::prefs.isInitialized && F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()))
+            overridePendingTransition(0, 0)
+    }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean =
+        closing || super.dispatchTouchEvent(event)
+
     override fun onPause() {
+        resumedForMotion = false
+        animateEntry = false
+        if (!closing) backgroundTransition?.startTransition(0)
+        if (::motionContent.isInitialized) DrawerMotion.reset(motionContent)
+        if (closing && !isFinishing) finishNow()
         wallpaperFrost?.stop()
         pendingConfirmKey = null
         if (receiverRegistered) unregisterReceiver(packageReceiver)
@@ -419,12 +441,12 @@ class AppDrawerActivity : AppCompatActivity() {
                 inputReady = true
                 if (animateEntry) {
                     animateEntry = false
-                    backgroundTransition?.startTransition(DrawerMotion.DURATION_MS.toInt())
-                    pageIndicator.animateChanges = prefs.isAnimationsEnabled()
-                    listOf(titleView, grid, pageIndicator).forEach { view ->
-                        view.animate().alpha(1f).translationY(0f)
-                            .setDuration(DrawerMotion.DURATION_MS)
-                            .setInterpolator(DecelerateInterpolator(1.7f)).start()
+                    motionContent.postOnAnimation {
+                        if (!closing && resumedForMotion && !isDestroyed && !isFinishing) {
+                            backgroundTransition?.startTransition(DrawerMotion.DURATION_MS.toInt())
+                            DrawerMotion.enter(motionContent)
+                        }
+                        pageIndicator.animateChanges = prefs.isAnimationsEnabled()
                     }
                 }
             }
@@ -683,6 +705,7 @@ class AppDrawerActivity : AppCompatActivity() {
     // ----------------------------------------------------------- Key handling
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (closing) return true
         if (::softKeys.isInitialized && softKeys.dispatchF21MenuKeys(event)) return true
         if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) {
             if (!inputReady) { pendingConfirmKey = null; return true }
