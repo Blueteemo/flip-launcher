@@ -2,7 +2,7 @@ name: Simplified Chinese launcher test
 
 on:
   push:
-    branches: [feature/zh-cn-hide-settings, feature/f21-control-center, feature/f21-home-overlay-prototype, feature/f21-overlay-visual-fixes, feature/f21-overlay-notices]
+    branches: [feature/zh-cn-hide-settings, feature/f21-control-center, feature/f21-home-overlay-prototype, feature/f21-overlay-visual-fixes, feature/f21-overlay-notices, feature/f21-menu-hold-immediate]
   workflow_dispatch:
 
 permissions:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/feature/zh-cn-hide-settings' || github.ref == 'refs/heads/feature/f21-control-center' || github.ref == 'refs/heads/feature/f21-home-overlay-prototype' || github.ref == 'refs/heads/feature/f21-overlay-visual-fixes'
+    if: github.ref == 'refs/heads/feature/zh-cn-hide-settings' || github.ref == 'refs/heads/feature/f21-control-center' || github.ref == 'refs/heads/feature/f21-home-overlay-prototype' || github.ref == 'refs/heads/feature/f21-overlay-visual-fixes' || github.ref == 'refs/heads/feature/f21-menu-hold-immediate'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

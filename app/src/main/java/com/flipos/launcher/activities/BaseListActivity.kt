@@ -11,6 +11,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.flipos.launcher.data.LauncherPrefs
 import com.flipos.launcher.ui.SoftKeyBar
 import com.flipos.launcher.ui.listItemAnimator
+import com.flipos.launcher.util.F21MenuTransfer
 
 /**
  * Shared scaffolding for the vertical list screens (Options, Hide Apps,
@@ -54,6 +55,7 @@ abstract class BaseListActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (F21MenuTransfer.consumes(event)) return true
         if (::softKeys.isInitialized && softKeys.dispatchF21MenuKeys(event)) return true
         return super.dispatchKeyEvent(event)
     }
