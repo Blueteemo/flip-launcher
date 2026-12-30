@@ -86,7 +86,8 @@ abstract class BaseListActivity : AppCompatActivity() {
             }
             setContentView(host)
             host.post { ViewCompat.requestApplyInsets(host) }
-            settingsFrost = WallpaperFrost.Controller(material, true, fullPanel = true)
+            settingsFrost = WallpaperFrost.Controller(material, true, fullPanel = true,
+                panelScrim = 0xD20B101A.toInt())
         } else setContentView(R.layout.activity_list)
         titleView = findViewById(R.id.title)
         listView = findViewById(R.id.list)
@@ -109,11 +110,28 @@ abstract class BaseListActivity : AppCompatActivity() {
             softKeys.setWallpaperBacked()
             listView.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
                 override fun onChildViewAttachedToWindow(view: View) {
-                    if (view.id != R.id.section_title || view !is TextView) return
-                    view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    // Slightly tighter spacing offsets the larger group label,
-                    // without altering actual row size or scroll behavior.
-                    view.setPaddingRelative(view.paddingStart, px(10), view.paddingEnd, px(4))
+                    if (view.id == R.id.section_title && view is TextView) {
+                        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                        view.setPaddingRelative(view.paddingStart, px(10), view.paddingEnd, px(4))
+                        return
+                    }
+                    // Readability prototype: increase actual body labels, not
+                    // only the heading. Slightly tighter vertical row margins
+                    // compensate for larger font metrics; rows remain WRAP_CONTENT.
+                    view.findViewById<TextView>(R.id.row_title)?.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                    view.findViewById<TextView>(R.id.row_subtitle)?.apply {
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                        setTextColor(androidx.core.content.ContextCompat.getColorStateList(
+                            this@BaseListActivity, R.color.text_settings_secondary_readable))
+                    }
+                    view.findViewById<TextView>(R.id.row_trailing)?.apply {
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                        setTextColor(androidx.core.content.ContextCompat.getColorStateList(
+                            this@BaseListActivity, R.color.text_settings_secondary_readable))
+                    }
+                    val row = (view as? FrameLayout)?.getChildAt(0) ?: return
+                    val vertical = (8 * resources.displayMetrics.density).roundToInt()
+                    row.setPaddingRelative(row.paddingStart, vertical, row.paddingEnd, vertical)
                 }
                 override fun onChildViewDetachedFromWindow(view: View) = Unit
             })

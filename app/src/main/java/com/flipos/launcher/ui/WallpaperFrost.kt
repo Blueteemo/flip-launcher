@@ -177,7 +177,8 @@ internal object WallpaperFrost {
     /** Resumed-screen only. Reads a tiny owned cache off-thread and paints it
      * under the original material; a stale/missing ID retains the fallback.
      */
-    class Controller(private val bar: View, private val drawer: Boolean, private val fullPanel: Boolean = false) {
+    class Controller(private val bar: View, private val drawer: Boolean, private val fullPanel: Boolean = false,
+                     private val panelScrim: Int? = null) {
         private val context = bar.context.applicationContext
         private var active = false
         private var registered = false
@@ -241,7 +242,7 @@ internal object WallpaperFrost {
 
         private fun applyBackdrop(bitmap: Bitmap, geometry: Screen, key: FrostPixels.Key?) {
             if (fullPanel) {
-                bar.background = Backdrop(bar, bitmap, geometry, drawer, panel = true)
+                bar.background = Backdrop(bar, bitmap, geometry, drawer, panel = true, panelScrim = panelScrim)
                 appliedKey = key
                 return
             }
@@ -255,12 +256,12 @@ internal object WallpaperFrost {
      * including status/navigation inset differences. No blur in the draw path.
      */
     private class Backdrop(private val bar: View, private val bitmap: Bitmap,
-                           private val screen: Screen, drawer: Boolean, panel: Boolean = false) : Drawable() {
+                           private val screen: Screen, drawer: Boolean, panel: Boolean = false, panelScrim: Int? = null) : Drawable() {
         private val loc = IntArray(2)
         private val photo = Paint(Paint.FILTER_BITMAP_FLAG)
         private val rect = RectF(0f, 0f, screen.width.toFloat(), screen.height.toFloat())
         private val scrim = Paint().apply {
-            if (panel) color = 0xA80B101A.toInt()
+            if (panel) color = panelScrim ?: 0xA80B101A.toInt()
             else if (drawer) color = 0xB3000000.toInt()
             else shader = LinearGradient(0f, 0f, 0f, screen.height.toFloat(),
                 intArrayOf(0x59000000, 0x00000000, 0x80000000.toInt()),

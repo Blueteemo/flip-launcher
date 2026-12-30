@@ -164,7 +164,14 @@ try:
         return {n.get("text") for n in root.iter("node")}
     def clear_menu(label):
         page=dump("current-notices")
-        tap(node(page,label="Clear"));wait_panel()
+        node(page,label="Clear")
+        if label=="Clear current notice":
+            # Inject Android SOFT_LEFT to exercise the F21 screen's mapped
+            # clear-menu path. Physical scanCode routing has pure unit tests.
+            shell("input","keyevent","1")
+        else:
+            tap(node(page,label="Clear"))
+        wait_panel()
         menu=dump("current-clear-menu")
         node(menu,label=label)
         if label=="Clear current notice":
@@ -298,6 +305,12 @@ try:
     node(zh_notice,label="返回")
     center=node(zh_notice,rid="softkey_center")
     assert center.get("content-desc")=="打开" and center.get("clickable")=="true", center.attrib
+    tap(node(zh_notice,label="清除"));wait_panel()
+    clear=dump("32-zh-clear-menu")
+    node(clear,label="清除当前通知")
+    node(clear,label="清除全部通知")
+    shell("input","keyevent","4");wait_panel()
+    assert_home_record(zh_main)
     shell("input","keyevent","4");wait_panel()
     home=dump("33-zh-home")
     tap(node(home,label="快捷"));wait_panel()
@@ -305,6 +318,36 @@ try:
     dump("34-zh-control")
     shell("input","keyevent","4");wait_panel()
     assert_home_record(zh_main)
+    # Validate the approved settings appearance and keyboard focus, then
+    # explicitly switch the disposable emulator to the generic profile to
+    # demonstrate the generic touchscreen still exposes meaningful controls.
+    home=dump("35-zh-home")
+    center=node(home,rid="softkey_center")
+    a,b,c,d=map(int,re.findall(r"\d+",center.get("bounds","")))
+    x,y=(a+c)//2,(b+d)//2
+    shell("input","swipe",str(x),str(y),str(x),str(y),"800");wait_panel()
+    zh_settings=dump("36-zh-settings-readable")
+    shell("input","keyevent","20");wait_panel()
+    focused=dump("37-zh-settings-focus")
+    assert any(n.get("focused")=="true" for n in focused.iter("node"))
+    shell("input","keyevent","23");wait_panel()
+    assert "AppearanceSettingsActivity" in resumed(), resumed()
+    dump("38-zh-appearance-readable")
+    shell("input","keyevent","4");wait_panel()
+    tap(node(dump("39-zh-settings"),label="主屏幕与按键"));wait_panel()
+    tap(node(dump("40-zh-home-keys"),label="按键适配"));wait_panel()
+    tap(node(dump("41-zh-key-profile"),label="通用（原版）"));wait_panel()
+    shell("input","keyevent","4");wait_panel()
+    shell("input","keyevent","4");wait_panel()
+    generic=dump("42-generic-home")
+    tap(node(generic,label="通知"));wait_panel()
+    assert "NoticesActivity" in resumed(), resumed()
+    legacy=dump("43-generic-notices")
+    node(legacy,label="清除")
+    node(legacy,label="打开")
+    node(legacy,label="全部清除")
+    shell("input","keyevent","4");wait_panel()
+    assert "MainActivity" in resumed(), resumed()
     log = shell("logcat","-d")
     if "Embedded panel failed" in log or "FATAL EXCEPTION" in log:
         raise AssertionError("Legacy fallback or runtime crash occurred")
