@@ -184,7 +184,7 @@ try:
                 # Disposable virtual device has speaker route; use its actual
                 # current index (not another cached headset/default index).
                 assert "speaker" in devices.group(1).lower(), lines
-                val=re.search(r"speaker\)?\s*:\s*(\d+)",lines,re.I)
+                val=re.search(r"streamVolume:\s*(\d+)",lines,re.I) or re.search(r"speaker\)?\s*:\s*(\d+)",lines,re.I)
                 assert val, lines
                 return int(val.group(1)),int(lo.group(1)),int(hi.group(1))
             old_vol,vmin,vmax=media_volume()
