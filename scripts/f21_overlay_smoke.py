@@ -68,11 +68,34 @@ try:
     assert PKG in main and "MainActivity" in main, main
     home = dump("01-home")
     node(home,label="Quick controls")
+    # Choose a bundled wallpaper through the same visible launcher settings
+    # flow. This creates a real matching frost cache; no test-only production
+    # entry point or fabricated cache file is used.
+    center=node(home,rid="softkey_center")
+    a,b,c,d=map(int,re.findall(r"\d+",center.get("bounds","")))
+    x,y=(a+c)//2,(b+d)//2
+    shell("input","swipe",str(x),str(y),str(x),str(y),"800");wait_panel()
+    tap(node(dump("00-settings"),label="Appearance"));wait_panel()
+    tap(node(dump("00-appearance"),label="Set Wallpaper"));wait_panel()
+    tap(node(dump("00-wallpapers"),rid="thumb"));time.sleep(2)
+    cache=shell("run-as",PKG,"ls","-l","cache/selected-wallpaper-frost.bin")
+    assert "selected-wallpaper-frost.bin" in cache, cache
+    shell("input","keyevent","4");wait_panel()
+    shell("input","keyevent","4");wait_panel()
+    assert_home_record(main)
+    home=dump("01-home-wallpaper")
     for i in range(2):
         tap(node(home,rid="softkey_center")); wait_panel()
         assert_home_record(main)
         drawer = dump(f"02-drawer-{i}")
-        node(drawer,rid="apps_grid")
+        grid=node(drawer,rid="apps_grid")
+        focus=[row for row in grid.iter("node") if row.get("focused")=="true"]
+        assert focus, "Drawer touch entry does not assign actual row focus"
+        shell("input","keyevent","22");wait_panel()
+        moved=dump(f"02-drawer-focus-moved-{i}")
+        moved_focus=[row for row in node(moved,rid="apps_grid").iter("node") if row.get("focused")=="true"]
+        assert moved_focus, "Drawer focus missing after D-pad"
+        drawer=moved
         # Existing soft-key Options must still open a context dialog.
         if i==0:
             tap(node(drawer,label="Options")); wait_panel()
@@ -110,6 +133,11 @@ try:
     assert_home_record(main)
     notices = dump("11-notices-no-access")
     node(notices,rid="empty_view")
+    tap(node(notices,label="Select"));wait_panel()
+    assert "com.android.settings" in resumed(), resumed()
+    shell("input","keyevent","4");wait_panel()
+    assert_home_record(main)
+    node(dump("11-notices-return-from-access"),rid="empty_view")
     shell("input","keyevent","4");wait_panel()
     assert_home_record(main)
     # Grant only on disposable emulator; never use on a physical phone.
