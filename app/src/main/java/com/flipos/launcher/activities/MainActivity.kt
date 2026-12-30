@@ -72,6 +72,13 @@ class MainActivity : AppCompatActivity() {
     private fun currentHomeStamp() = HomeDataStamp(AppRepository.catalogGeneration(),
         prefs.getShortcuts(), homeKeyTarget(false), homeKeyTarget(true))
     private var appliedF21SoftKeyVisuals: Boolean? = null
+    private var homeResumed = false
+    private val afterHomeFirstFrame = Runnable {
+        if (homeResumed && hasWindowFocus() && !isFinishing && !isDestroyed) {
+            AppRepository.prewarmDrawer(this)
+            maybePromptDefaultLauncher()
+        }
+    }
     private var wallpaperFrost: WallpaperFrost.Controller? = null
     private lateinit var adapter: HomeRailAdapter
     private lateinit var clock: TextView
@@ -233,6 +240,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        homeResumed = true
         ContextCompat.registerReceiver(
             this,
             timeReceiver,
@@ -262,7 +270,9 @@ class MainActivity : AppCompatActivity() {
             refreshLeftKeyLabel()
             refreshRightKeyLabel()
         }
-        homeRoot.post { if (hasWindowFocus()) AppRepository.prewarmDrawer(this) }
+        // Keep non-visual package-manager work off the first Home frame.
+        homeRoot.removeCallbacks(afterHomeFirstFrame)
+        homeRoot.postDelayed(afterHomeFirstFrame, 100L)
         val f21 = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())
         appMenuButton.isFocusableInTouchMode = f21
         homeRoot.isFocusable = f21
@@ -284,7 +294,6 @@ class MainActivity : AppCompatActivity() {
             lastNotificationPackages = packages
             adapter.notifyItemRangeChanged(0, adapter.itemCount)
         }
-        maybePromptDefaultLauncher()
         // The accent color may have changed in Settings while Home was backgrounded;
         // theme overlays only apply at onCreate, so recreate to pick it up. Done last
         // (after registering the receiver/listener above) so onPause's matching
@@ -293,6 +302,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        homeResumed = false
+        homeRoot.removeCallbacks(afterHomeFirstFrame)
         pendingF21HomeKey = null
         resetF21DigitPress()
         wallpaperFrost?.stop()
@@ -320,15 +331,20 @@ class MainActivity : AppCompatActivity() {
     private fun updateClock() {
         val now = Date()
         if (android.text.format.DateFormat.is24HourFormat(this)) {
-            ampm.visibility = TextView.GONE
-            clock.text = time24.format(now)
+            if (ampm.visibility != TextView.GONE) ampm.visibility = TextView.GONE
+            clock.textIfChanged(time24.format(now))
         } else {
-            ampm.visibility = TextView.VISIBLE
-            ampm.text = ampmFmt.format(now)
-            clock.text = time12.format(now)
+            if (ampm.visibility != TextView.VISIBLE) ampm.visibility = TextView.VISIBLE
+            ampm.textIfChanged(ampmFmt.format(now))
+            clock.textIfChanged(time12.format(now))
         }
-        weekday.text = weekdayFmt.format(now)
-        dateLine.text = dateFmt.format(now)
+        weekday.textIfChanged(weekdayFmt.format(now))
+        dateLine.textIfChanged(dateFmt.format(now))
+    }
+
+    // TextView.setText can invalidate measure/layout even for the same string.
+    private fun TextView.textIfChanged(value: String) {
+        if (text.toString() != value) text = value
     }
 
     private fun refreshShortcuts() {
@@ -425,7 +441,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Highlight the "open app menu" button by default whenever Home is shown. */
-    private fun focusAppMenu() = appMenuButton.post { appMenuButton.requestFocus() }
+    private fun focusAppMenu() = appMenuButton.post {
+        if (!appMenuButton.isFocused) appMenuButton.requestFocus()
+    }
 
     private fun homeKeyTarget(right: Boolean): String = HomeSoftKeyTarget.resolve(
         if (right) prefs.getRightKeyApp() else prefs.getLeftKeyApp(),
@@ -470,12 +488,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun bindNotifBadge(group: View, countView: TextView, enabled: Boolean, count: Int, cdRes: Int) {
         if (enabled && count > 0) {
-            countView.text = if (count > 99) "99+" else count.toString()
-            group.visibility = View.VISIBLE
+            countView.textIfChanged(if (count > 99) "99+" else count.toString())
+            if (group.visibility != View.VISIBLE) group.visibility = View.VISIBLE
             // Digits alone aren't meaningful to a screen reader; announce the category.
-            group.contentDescription = "$count ${getString(cdRes)}"
+            val description = "$count ${getString(cdRes)}"
+            if (group.contentDescription?.toString() != description) group.contentDescription = description
         } else {
-            group.visibility = View.GONE
+            if (group.visibility != View.GONE) group.visibility = View.GONE
         }
     }
 
@@ -537,7 +556,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         if (!hasFocus) resetF21DigitPress()
-        else if (::prefs.isInitialized) AppRepository.prewarmDrawer(this)
+        else if (::homeRoot.isInitialized && homeResumed) {
+            // Schedule from focus as well, since a slow Activity handoff can
+            // outlast the onResume delay. Never run PM work before first focus.
+            homeRoot.removeCallbacks(afterHomeFirstFrame)
+            homeRoot.postDelayed(afterHomeFirstFrame, 100L)
+        }
         super.onWindowFocusChanged(hasFocus)
     }
 

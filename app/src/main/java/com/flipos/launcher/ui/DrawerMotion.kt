@@ -12,6 +12,10 @@ import com.flipos.launcher.R
 internal object DrawerMotion {
     const val DURATION_MS = 180L
     const val EXIT_MS = 160L
+    // The former end-action finish serialized the 160ms view motion and the
+    // measured 80–130ms Activity handoff. Request the latter in the steep
+    // motion's tail, not after the outgoing view has come to a visible stop.
+    const val EXIT_HANDOFF_MS = 80L
     const val EDGE_ALPHA = 0.45f
 
     enum class Style(val scale: Float, val offsetAt480: Float) {
@@ -39,16 +43,39 @@ internal object DrawerMotion {
             .withEndAction(null).start()
     }
 
+    internal class ExitHandoff(private val finish: () -> Unit) {
+        private var requested = false
+        fun frame(playTimeMs: Long) {
+            if (playTimeMs >= EXIT_HANDOFF_MS) complete()
+        }
+        fun complete() {
+            if (requested) return
+            requested = true
+            finish()
+        }
+    }
+
     fun exit(view: View, style: Style, finish: () -> Unit) {
         view.animate().cancel()
+        val handoff = ExitHandoff(finish)
+        // Time the handoff from a rendered animator update, rather than a
+        // delayed Runnable that could fire before the first visible motion.
+        // onPause deliberately leaves the closing animator alone: the outgoing
+        // Activity's surface is still eligible to draw until it is hidden.
+        // The end action covers zero system-animation scale / short animators.
         view.animate().alpha(EDGE_ALPHA).scaleX(style.scale).scaleY(style.scale)
             .translationX(style.offset(view.resources.displayMetrics.widthPixels))
             .setDuration(EXIT_MS).setInterpolator(DecelerateInterpolator(1.5f))
-            .withEndAction { finish() }.start()
+            .setUpdateListener { animator -> handoff.frame(animator.currentPlayTime) }
+            .withEndAction {
+                view.animate().setUpdateListener(null)
+                handoff.complete()
+            }.start()
     }
 
     fun reset(view: View) {
         view.animate().cancel()
+        view.animate().setUpdateListener(null)
         view.alpha = 1f
         view.scaleX = 1f
         view.scaleY = 1f

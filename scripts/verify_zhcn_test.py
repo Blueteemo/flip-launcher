@@ -106,6 +106,17 @@ def check_source():
             and "getString(R.string.softkey_quick_controls)" in main
             and "text(getString(R.string.control_center)" in control,
             "F21 motion must start after content preparation, reverse before finish, and leave bars fixed")
+    require("EXIT_HANDOFF_MS = 80L" in motion
+            and "handoff.frame(animator.currentPlayTime)" in motion
+            and "handoff.complete()" in motion
+            and "if (isFinishing || isDestroyed) return" in drawer
+            and "if (isFinishing || isDestroyed) return" in control
+            and "closing || super.dispatchTouchEvent(event)" in drawer
+            and "closing || super.dispatchTouchEvent(event)" in control
+            and "homeRoot.postDelayed(afterHomeFirstFrame, 100L)" in main
+            and "homeRoot.removeCallbacks(afterHomeFirstFrame)" in main
+            and "textIfChanged" in main,
+            "Window handoff must overlap visible exit motion, be one-shot and keep Home work light")
     print(f"Source OK: {len(base)} default + {len(zh)} Simplified Chinese strings; {len(refs)} references; internal Settings and both launcher switch routes unchanged.")
 
 def parsed_xmltree(text):

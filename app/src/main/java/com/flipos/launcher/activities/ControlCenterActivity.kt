@@ -226,7 +226,8 @@ class ControlCenterActivity : AppCompatActivity() {
     override fun onPause() {
         active = false
         if (closing) {
-            if (::motionContent.isInitialized) motionContent.animate().cancel()
+            // finish has already been requested during the motion's tail.
+            // Do not cancel or reset its visible closing transform in onPause.
             if (!isFinishing) finishNow()
         } else if (::motionContent.isInitialized) DrawerMotion.reset(motionContent)
         handler.removeCallbacks(ticker)
@@ -243,11 +244,16 @@ class ControlCenterActivity : AppCompatActivity() {
         if (::motionContent.isInitialized && active && motionContent.isLaidOut &&
             F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()) && prefs.isAnimationsEnabled()) {
             closing = true
+            // Stop status refreshes before the disappearing controls animate;
+            // no tile/slider rebind should compete for their remaining frames.
+            active = false
+            handler.removeCallbacks(ticker)
             DrawerMotion.exit(motionContent, DrawerMotion.PANEL_STYLE, ::finishNow)
         } else finishNow()
     }
 
     private fun finishNow() {
+        if (isFinishing || isDestroyed) return
         super.finish()
         if (::prefs.isInitialized && (!prefs.isAnimationsEnabled() ||
                 F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()))) overridePendingTransition(0, 0)

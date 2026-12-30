@@ -266,6 +266,7 @@ class AppDrawerActivity : AppCompatActivity() {
     }
 
     private fun finishNow() {
+        if (isFinishing || isDestroyed) return
         super.finish()
         if (::prefs.isInitialized && F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()))
             overridePendingTransition(0, 0)
@@ -278,7 +279,8 @@ class AppDrawerActivity : AppCompatActivity() {
         resumedForMotion = false
         animateEntry = false
         if (closing) {
-            if (::motionContent.isInitialized) motionContent.animate().cancel()
+            // finish has already been requested during the motion's tail.
+            // Do not cancel or reset its visible closing transform in onPause.
             if (!isFinishing) finishNow()
         } else {
             if (::motionContent.isInitialized) DrawerMotion.reset(motionContent)
