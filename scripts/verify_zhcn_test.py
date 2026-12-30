@@ -106,6 +106,10 @@ def check_source():
             and "getString(R.string.softkey_quick_controls)" in main
             and "text(getString(R.string.control_center)" in control,
             "F21 motion must start after content preparation, reverse before finish, and leave bars fixed")
+    require("DRAWER_STYLE = Style.FADE" in motion and "PANEL_STYLE = Style.FADE" in motion
+            and "if (style != Style.FADE)" in motion
+            and "if (view.scaleX != 1f || view.scaleY != 1f || view.translationX != 0f)" in motion,
+            "A comparison candidate must use pure alpha for both panels")
     require("EXIT_HANDOFF_MS = 80L" in motion
             and "handoff.frame(animator.currentPlayTime)" in motion
             and "handoff.complete()" in motion

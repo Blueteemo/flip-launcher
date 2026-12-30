@@ -4,13 +4,22 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PanelMotionSpecTest {
-    @Test fun approvedGeometryAtReferenceWidth() {
-        assertEquals(0.96f, DrawerMotion.DRAWER_STYLE.scale, 0f)
-        assertEquals(0f, DrawerMotion.DRAWER_STYLE.offset(480), 0f)
-        assertEquals(1f, DrawerMotion.PANEL_STYLE.scale, 0f)
-        assertEquals(18f, DrawerMotion.PANEL_STYLE.offset(480), 0f)
-        assertEquals(36f, DrawerMotion.PANEL_STYLE.offset(960), 0f)
-        assertEquals(9f, DrawerMotion.PANEL_STYLE.offset(240), 0f)
+    @Test fun pureFadeSelectedForBothPanels() {
+        assertEquals(DrawerMotion.Style.FADE, DrawerMotion.DRAWER_STYLE)
+        assertEquals(DrawerMotion.Style.FADE, DrawerMotion.PANEL_STYLE)
+        for (style in listOf(DrawerMotion.DRAWER_STYLE, DrawerMotion.PANEL_STYLE)) {
+            assertEquals(1f, style.scale, 0f)
+            for (width in listOf(240, 480, 960)) assertEquals(0f, style.offset(width), 0f)
+        }
+    }
+
+    @Test fun baselineBCGeometryPreservedForComparison() {
+        assertEquals(0.96f, DrawerMotion.Style.DRAWER.scale, 0f)
+        assertEquals(0f, DrawerMotion.Style.DRAWER.offset(480), 0f)
+        assertEquals(1f, DrawerMotion.Style.PANEL.scale, 0f)
+        assertEquals(18f, DrawerMotion.Style.PANEL.offset(480), 0f)
+        assertEquals(36f, DrawerMotion.Style.PANEL.offset(960), 0f)
+        assertEquals(9f, DrawerMotion.Style.PANEL.offset(240), 0f)
     }
 
     @Test fun handoffRequestsOnceMidMotionAndHasCompletionFallback() {

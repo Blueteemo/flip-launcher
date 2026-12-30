@@ -23,9 +23,10 @@ internal object DrawerMotion {
         fun offset(width: Int): Float = offsetAt480 * width.coerceAtLeast(1) / 480f
     }
 
-    // One-line fallback if a performance/physical acceptance test favors A.
-    val DRAWER_STYLE = Style.DRAWER
-    val PANEL_STYLE = Style.PANEL
+    // A/B comparison candidate. Keep both original B/C geometries intact,
+    // but isolate pure alpha motion for both panels without user preferences.
+    val DRAWER_STYLE = Style.FADE
+    val PANEL_STYLE = Style.FADE
 
     fun prepare(view: View, style: Style) {
         view.animate().cancel()
@@ -38,8 +39,11 @@ internal object DrawerMotion {
 
     fun enter(view: View) {
         // Called one frame after measured pre-draw, not while loading content.
-        view.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0f)
-            .setDuration(DURATION_MS).setInterpolator(DecelerateInterpolator(1.5f))
+        val animation = view.animate().alpha(1f)
+        // Pure A never registers no-op transform animation properties.
+        if (view.scaleX != 1f || view.scaleY != 1f || view.translationX != 0f)
+            animation.scaleX(1f).scaleY(1f).translationX(0f)
+        animation.setDuration(DURATION_MS).setInterpolator(DecelerateInterpolator(1.5f))
             .withEndAction(null).start()
     }
 
@@ -63,9 +67,11 @@ internal object DrawerMotion {
         // onPause deliberately leaves the closing animator alone: the outgoing
         // Activity's surface is still eligible to draw until it is hidden.
         // The end action covers zero system-animation scale / short animators.
-        view.animate().alpha(EDGE_ALPHA).scaleX(style.scale).scaleY(style.scale)
-            .translationX(style.offset(view.resources.displayMetrics.widthPixels))
-            .setDuration(EXIT_MS).setInterpolator(DecelerateInterpolator(1.5f))
+        val animation = view.animate().alpha(EDGE_ALPHA)
+        if (style != Style.FADE)
+            animation.scaleX(style.scale).scaleY(style.scale)
+                .translationX(style.offset(view.resources.displayMetrics.widthPixels))
+        animation.setDuration(EXIT_MS).setInterpolator(DecelerateInterpolator(1.5f))
             .setUpdateListener { animator -> handoff.frame(animator.currentPlayTime) }
             .withEndAction {
                 view.animate().setUpdateListener(null)
