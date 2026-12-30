@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 40% of the normal wallpaper material opacity, preserving the fixed
+     settings touch area and right Back label without a heavy empty bar. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:angle="270" android:startColor="#24404752" android:endColor="#352B3039" />
+        </shape>
+    </item>
+    <item android:height="1dp" android:gravity="top">
+        <shape android:shape="rectangle"><solid android:color="#16FFFFFF" /></shape>
+    </item>
+</layer-list>

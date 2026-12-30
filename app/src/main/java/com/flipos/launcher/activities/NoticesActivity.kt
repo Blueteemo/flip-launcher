@@ -300,7 +300,9 @@ private class NoticesContent(
                 ColorDrawable(0xF0161A21.toInt()),
                 androidx.core.content.ContextCompat.getDrawable(activity, R.drawable.bg_f21_softkey_material)!!
             ))
-            setPadding(0, px(4), 0, px(2))
+            // Add the approved 8px top breathing room without shifting
+            // the bottom-anchored rows or their touch/focus geometry.
+            setPadding(0, px(12), 0, px(2))
         }
         // All labels fit in the left half-width; increase only for long locale
         // strings if font scaling requires it. No touch target below 35px.

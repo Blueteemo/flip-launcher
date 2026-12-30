@@ -44,6 +44,7 @@ class SoftKeyBar @JvmOverloads constructor(
     private var originalLeftAction: (() -> Unit)? = null
     private var originalRightAction: (() -> Unit)? = null
     private var wallpaperBacked = false
+    private var quietSettingsMaterial = false
     private var centerPlain = false
     private var hideF21CenterLabel = false
     private var centerActionDescription: String? = null
@@ -116,6 +117,15 @@ class SoftKeyBar @JvmOverloads constructor(
         refreshKeyProfile()
     }
 
+    /** The settings page has only a right Back action in F21 mode.
+     * Keep its full hit region and label while reducing the material weight. */
+    internal fun setQuietSettingsMaterial() {
+        wallpaperBacked = true
+        quietSettingsMaterial = true
+        appliedF21Visuals = null
+        refreshKeyProfile()
+    }
+
     fun setOnLeftClick(action: () -> Unit) {
         leftIsBack = false
         originalLeftAction = action
@@ -176,8 +186,11 @@ class SoftKeyBar @JvmOverloads constructor(
         appliedF21Visuals = f21
         minimumHeight = F21SoftKeyVisuals.heightPx(this, f21)
         if (f21) {
-            setBackgroundResource(if (wallpaperBacked) R.drawable.bg_f21_softkey_material
-                else R.drawable.bg_f21_softkey_settings)
+            setBackgroundResource(when {
+                quietSettingsMaterial -> R.drawable.bg_f21_softkey_material_quiet
+                wallpaperBacked -> R.drawable.bg_f21_softkey_material
+                else -> R.drawable.bg_f21_softkey_settings
+            })
         } else {
             setBackgroundColor(if (wallpaperBacked) android.graphics.Color.TRANSPARENT
                 else ContextCompat.getColor(context, R.color.kai_softkey_bg))

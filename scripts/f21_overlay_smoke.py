@@ -400,6 +400,11 @@ try:
     shell("input","swipe",str(x),str(y),str(x),str(y),"800");wait_panel()
     zh_settings=dump("36-zh-settings-readable")
     assert node(zh_settings, rid="title").get("text") == "设置"
+    back_button = node(zh_settings, rid="softkey_right")
+    assert back_button.get("text")=="返回" and back_button.get("clickable")=="true"
+    # The left half is not assigned a new setting action or fake feature.
+    assert not any(n.get("resource-id","").endswith("/softkey_left") and n.get("text")
+                   for n in zh_settings.iter("node"))
     shell("input","keyevent","20");wait_panel()
     focused=dump("37-zh-settings-focus")
     assert any(n.get("focused")=="true" for n in focused.iter("node"))

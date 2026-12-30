@@ -120,7 +120,7 @@ abstract class BaseListActivity : AppCompatActivity() {
                 marginStart = px(22)
                 marginEnd = px(22)
             })
-            softKeys.setWallpaperBacked()
+            softKeys.setQuietSettingsMaterial()
             listView.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
                 override fun onChildViewAttachedToWindow(view: View) {
                     if (view.id == R.id.section_title && view is TextView) {
