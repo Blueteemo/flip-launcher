@@ -2,7 +2,7 @@ name: Simplified Chinese launcher test
 
 on:
   push:
-    branches: [feature/zh-cn-hide-settings, feature/f21-control-center, feature/f21-home-overlay-prototype, feature/f21-overlay-visual-fixes, feature/f21-overlay-notices]
+    branches: [feature/zh-cn-hide-settings, feature/f21-control-center, feature/f21-home-overlay-prototype, feature/f21-overlay-visual-fixes, feature/f21-overlay-notices, feature/f21-english-compact]
   workflow_dispatch:
 
 permissions:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/feature/zh-cn-hide-settings' || github.ref == 'refs/heads/feature/f21-control-center' || github.ref == 'refs/heads/feature/f21-home-overlay-prototype' || github.ref == 'refs/heads/feature/f21-overlay-visual-fixes'
+    if: github.ref == 'refs/heads/feature/zh-cn-hide-settings' || github.ref == 'refs/heads/feature/f21-control-center' || github.ref == 'refs/heads/feature/f21-home-overlay-prototype' || github.ref == 'refs/heads/feature/f21-overlay-visual-fixes' || github.ref == 'refs/heads/feature/f21-english-compact'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -48,21 +48,16 @@ jobs:
           if-no-files-found: error
 
   overlay-emulator:
-    if: github.ref == 'refs/heads/feature/f21-overlay-notices'
+    if: github.ref == 'refs/heads/feature/f21-english-compact'
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Ensure enhanced test uses exact compiled candidate
-        run: |
-          git fetch --depth=1 origin eb248fd886eccf040f22dd07a28e48e8d6e92cd0
-          git diff --exit-code FETCH_HEAD HEAD -- app gradle gradlew gradle.properties settings.gradle.kts
       - uses: actions/download-artifact@v4
         with:
           name: FlipLauncher-zhCN-test
           path: dist
-          github-token: ${{ github.token }}
-          run-id: 52813087244
       - name: Provision isolated Android 11 emulator
         shell: bash
         run: |

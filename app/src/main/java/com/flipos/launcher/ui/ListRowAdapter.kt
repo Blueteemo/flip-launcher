@@ -12,6 +12,9 @@ import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.flipos.launcher.R
 import com.flipos.launcher.util.DrawerSizing
+import android.os.Build
+import com.flipos.launcher.data.LauncherPrefs
+import com.flipos.launcher.util.F21HomeKeys
 import kotlin.math.roundToInt
 
 /**
@@ -122,6 +125,16 @@ class ListRowAdapter(
         private val chevron: ImageView = itemView.findViewById(R.id.row_chevron)
 
         fun bind(row: Row) {
+            // Settings and picker labels need room for longer English words.
+            // Drawer rows and the Chinese design retain their exact geometry.
+            if (itemView.resources.configuration.locales[0].language == "en" &&
+                F21HomeKeys.enabled(Build.MODEL, LauncherPrefs(itemView.context).getKeyProfile())) {
+                val englishMenu = drawerListSize == null
+                for (view in listOf(title, subtitle)) {
+                    view.setSingleLine(!englishMenu)
+                    view.maxLines = if (englishMenu) 2 else 1
+                }
+            }
             drawerListSize?.let { size ->
                 val iconPx = (size.iconDp * itemView.resources.displayMetrics.density).roundToInt()
                 if (icon.layoutParams.width != iconPx || icon.layoutParams.height != iconPx) {

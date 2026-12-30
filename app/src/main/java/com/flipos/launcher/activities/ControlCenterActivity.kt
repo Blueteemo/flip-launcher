@@ -433,6 +433,38 @@ internal class ControlCenterScreen(
         v.addView(icon, LinearLayout.LayoutParams(px(43), px(43)))
         v.addView(name, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(9) })
         v.addView(state, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(3) })
+        // Keep the approved Chinese pixel geometry exactly as-is. On short
+        // English viewport heights (navigation bars, increased font scale)
+        // scale the icon, spacing and labels as one bounded composition so
+        // the last status line cannot be cut off.
+        if (resources.configuration.locales[0].language == "en") {
+            val fontScale = resources.configuration.fontScale.coerceIn(.85f, 1.15f)
+            fun fitLabel(view: TextView, nominal: Int, heightScale: Float, width: Int) {
+                val desired = nominal * scale * fontScale * heightScale
+                val widthAtDesired = view.paint.measureText(view.text.toString()) * desired / view.textSize.coerceAtLeast(1f)
+                val fit = if (widthAtDesired > width) (width / widthAtDesired).coerceIn(.72f, 1f) else 1f
+                val target = desired * fit
+                if (kotlin.math.abs(view.textSize - target) > .25f)
+                    view.setTextSize(TypedValue.COMPLEX_UNIT_PX, target)
+            }
+            v.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+                if (r-l == or-ol && b-t == ob-ot) return@addOnLayoutChangeListener
+                val h = b-t
+                if (h <= 0 || r-l <= 0) return@addOnLayoutChangeListener
+                val factor = (h / (px(122) * maxOf(1f, fontScale))).coerceIn(.68f, 1f)
+                fun compact(value: Int) = (px(value) * factor).roundToInt().coerceAtLeast(1)
+                v.setPadding(px(3), compact(8), px(3), compact(8))
+                icon.layoutParams = icon.layoutParams.apply {
+                    width = compact(43)
+                    height = compact(43)
+                }
+                name.layoutParams = (name.layoutParams as LinearLayout.LayoutParams).apply { topMargin = compact(9) }
+                state.layoutParams = (state.layoutParams as LinearLayout.LayoutParams).apply { topMargin = compact(3) }
+                val availableWidth = (r-l - 2*px(3)).coerceAtLeast(1)
+                fitLabel(name, 21, factor, availableWidth)
+                fitLabel(state, 15, factor, availableWidth)
+            }
+        }
         for (child in listOf(icon, name, state)) child.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         focusable(v, index)
         v.setOnClickListener { v.requestFocus(); action() }

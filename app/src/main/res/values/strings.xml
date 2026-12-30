@@ -12,21 +12,21 @@
     <string name="softkey_toggle">Toggle</string>
     <string name="softkey_clear">Clear</string>
     <string name="softkey_activities">Activities</string>
-    <string name="softkey_dismiss">Dismiss</string>
-    <string name="softkey_dismiss_all">Dismiss All</string>
+    <string name="softkey_dismiss">Clear</string>
+    <string name="softkey_dismiss_all">Clear all</string>
 
     <!-- Options menu -->
     <string name="opt_all_apps">All Apps</string>
-    <string name="opt_customize_shortcuts">Customize Home Shortcuts</string>
+    <string name="opt_customize_shortcuts">Home Shortcuts</string>
     <string name="opt_hide_apps">Hide / Show Apps</string>
     <string name="opt_set_wallpaper">Set Wallpaper</string>
-    <string name="opt_default_launcher">Choose Default Launcher</string>
+    <string name="opt_default_launcher">Default Launcher</string>
     <string name="opt_system_settings">System Settings</string>
-    <string name="opt_back_longpress">Back Button (Long-Press)</string>
+    <string name="opt_back_longpress">Hold Back</string>
 
     <!-- App drawer context options -->
     <string name="ctx_open">Open</string>
-    <string name="ctx_add_home">Add to Home Shortcuts</string>
+    <string name="ctx_add_home">Add to Home</string>
     <string name="ctx_hide">Hide App</string>
     <string name="ctx_change_icon">Change Icon</string>
     <string name="ctx_reset_icon">Reset Icon</string>
@@ -89,11 +89,11 @@
 
     <!-- Animations -->
     <string name="settings_animations">Animations</string>
-    <string name="settings_animations_sub">Turn off to speed up older phones</string>
+    <string name="settings_animations_sub">Turn off on slower phones</string>
 
     <!-- Settings row subtitles -->
     <string name="settings_wallpaper_sub">Choose a background image</string>
-    <string name="settings_notif_access_sub">Let Flip Launcher read notifications</string>
+    <string name="settings_notif_access_sub">Allow reading notifications</string>
     <string name="settings_drawer_view_sub">Grid or list layout</string>
 
     <!-- Launcher Settings -->
@@ -134,7 +134,7 @@
     <string name="icon_shape_circle">Circle</string>
     <string name="icon_shape_rounded_square">Rounded Square</string>
     <string name="icon_shape_none">None</string>
-    <string name="settings_icon_background">Background for Plain Icons</string>
+    <string name="settings_icon_background">Plain icon background</string>
 
     <!-- Wallpaper picker -->
     <string name="title_wallpaper_picker">Choose Wallpaper</string>
@@ -179,11 +179,11 @@
     <!-- Notification badges -->
     <string name="settings_notif_access">Notification Access</string>
     <string name="settings_notif_access_granted">Granted</string>
-    <string name="settings_notif_access_denied">Not granted — tap to enable</string>
+    <string name="settings_notif_access_denied">Not granted</string>
     <string name="settings_notif_calls">Show Missed Calls</string>
     <string name="settings_notif_messages">Show Messages</string>
-    <string name="settings_notif_other">Show Other Notifications</string>
-    <string name="settings_notif_icon_dots">Notification Dots on Icons</string>
+    <string name="settings_notif_other">Other notifications</string>
+    <string name="settings_notif_icon_dots">Icon notification dots</string>
     <string name="settings_toggle_on">On</string>
     <string name="settings_toggle_off">Off</string>
     <string name="cd_notif_calls">Missed calls</string>
@@ -191,7 +191,7 @@
     <string name="cd_notif_other">Other notifications</string>
     <string name="shortcut_longpress_hint">Hold 1–9 on Home to open the corresponding shortcut</string>
     <string name="settings_key_profile">Key profile</string>
-    <string name="key_profile_auto">Auto-detect (default)</string>
+    <string name="key_profile_auto">Auto (default)</string>
     <string name="key_profile_generic">Generic (original)</string>
     <string name="key_profile_f21">Qin F21 Pro</string>
 
@@ -200,7 +200,7 @@
     <string name="language_system">Follow system</string>
     <string name="language_english">English</string>
     <string name="language_simplified_chinese">简体中文</string>
-    <string name="softkey_quick_controls">Quick controls</string>
+    <string name="softkey_quick_controls">Quick</string>
     <string name="control_center">Control center</string>
     <string name="cc_notification">Notifications</string>
     <string name="cc_contacts">Contacts</string>
@@ -208,9 +208,9 @@
     <string name="cc_wifi">Wi-Fi</string>
     <string name="cc_bluetooth">Bluetooth</string>
     <string name="cc_flashlight">Flashlight</string>
-    <string name="cc_mobile">Mobile network</string>
+    <string name="cc_mobile">Mobile data</string>
     <string name="cc_dnd">Do not disturb</string>
-    <string name="cc_system_settings">System settings</string>
+    <string name="cc_system_settings">Settings</string>
     <string name="cc_connected">Connected</string>
     <string name="cc_on">On</string>
     <string name="cc_off">Off</string>
@@ -219,7 +219,7 @@
     <string name="cc_unavailable">Unavailable</string>
     <string name="cc_unknown">Unknown</string>
     <string name="cc_permission">Permission</string>
-    <string name="cc_brightness">Screen brightness</string>
+    <string name="cc_brightness">Brightness</string>
     <string name="cc_auto_brightness">Auto brightness</string>
     <string name="cc_media_volume">Media volume</string>
     <string name="cc_percent">%1$d%%</string>

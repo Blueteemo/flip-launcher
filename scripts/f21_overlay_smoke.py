@@ -54,7 +54,8 @@ try:
     assert len(serials)==1 and serials[0].startswith("emulator-"), f"Refusing non-isolated target: {serials}"
     isolated = True
     shell("wm","size","480x640")
-    shell("wm","density","240")
+    shell("wm","density","208")
+    shell("settings","put","global","policy_control","immersive.navigation=*")
     shell("input","keyevent","82")
     subprocess.run([ADB,"install","-r",sys.argv[2]],check=True)
     shell("am","force-stop",PKG)
@@ -67,7 +68,7 @@ try:
     main = resumed()
     assert PKG in main and "MainActivity" in main, main
     home = dump("01-home")
-    node(home,label="Quick controls")
+    node(home,label="Quick")
     # Choose a bundled wallpaper through the same visible launcher settings
     # flow. This creates a real matching frost cache; no test-only production
     # entry point or fabricated cache file is used.
@@ -106,9 +107,9 @@ try:
         tap(node(drawer,label="Back")); wait_panel()
         assert_home_record(main)
         home=dump(f"05-home-after-drawer-{i}")
-        node(home,label="Quick controls")
+        node(home,label="Quick")
     for i in range(2):
-        tap(node(home,label="Quick controls"));wait_panel()
+        tap(node(home,label="Quick"));wait_panel()
         assert_home_record(main)
         control=dump(f"06-control-{i}")
         node(control,label="Control center")
@@ -120,13 +121,13 @@ try:
         tap(node(control,label="Back"));wait_panel()
         assert_home_record(main)
         home=dump(f"08-home-after-control-{i}")
-        node(home,label="Quick controls")
+        node(home,label="Quick")
     # Real Android Back in the same MainActivity returns to the retained Home.
-    tap(node(home,label="Quick controls"));wait_panel()
+    tap(node(home,label="Quick"));wait_panel()
     assert_home_record(main)
     shell("input","keyevent","4");wait_panel()
     assert_home_record(main)
-    node(dump("09-home-after-system-back"),label="Quick controls")
+    node(dump("09-home-after-system-back"),label="Quick")
     # Left panel uses exactly the same retained Home window and public listener API.
     home = dump("10-home-before-notices")
     tap(node(home,label="Notices"));wait_panel()
@@ -159,11 +160,11 @@ try:
     notices=dump("15-notice-focus")
     focus = [n for n in notices.iter("node") if n.get("focused") == "true"]
     assert focus, "No focused notification row"
-    tap(node(notices,label="Dismiss"));wait_panel()
+    tap(node(notices,label="Clear"));wait_panel()
     notices=dump("16-notice-dismiss-one")
     titles={n.get("text") for n in notices.iter("node")}
     assert len(titles.intersection({"SmokeNotice1","SmokeNotice2"}))==1, titles
-    tap(node(notices,label="Dismiss All"));wait_panel()
+    tap(node(notices,label="Clear all"));wait_panel()
     confirmed=dump("17-notice-confirm-all")
     tap(node(confirmed,rid="button1"));wait_panel()
     empty=dump("18-notices-dismissed")
@@ -174,12 +175,57 @@ try:
     # Short no-audio A/B recording of right and left panel, same geometry.
     recorder=subprocess.Popen([ADB,"shell","screenrecord","--size","480x640","--bit-rate","3000000","--time-limit","10","/sdcard/panel-smoke.mp4"])
     time.sleep(1)
-    for label in ("Notices","Quick controls","Notices","Quick controls"):
+    for label in ("Notices","Quick","Notices","Quick"):
         tap(node(home,label=label));time.sleep(.65)
         shell("input","keyevent","4");time.sleep(.55)
         assert_home_record(main)
     recorder.wait(timeout=15)
     adb("pull","/sdcard/panel-smoke.mp4",str(OUT/"left-right-panels.mp4"))
+    # Inspect the English settings and other subpages at the same resolution.
+    home=dump("20-en-home")
+    center=node(home,rid="softkey_center")
+    a,b,c,d=map(int,re.findall(r"\d+",center.get("bounds","")))
+    x,y=(a+c)//2,(b+d)//2
+    shell("input","swipe",str(x),str(y),str(x),str(y),"800");wait_panel()
+    en_settings=dump("21-en-settings")
+    tap(node(en_settings,label="Appearance"));wait_panel()
+    dump("22-en-appearance")
+    shell("input","keyevent","4");wait_panel()
+    tap(node(dump("23-en-settings"),label="Notifications"));wait_panel()
+    dump("24-en-notification-settings")
+    shell("input","keyevent","4");wait_panel()
+    tap(node(dump("25-en-settings"),label="Home Screen & Keys"));wait_panel()
+    dump("26-en-home-keys")
+    shell("input","keyevent","4");wait_panel()
+    settings=dump("27-en-settings")
+    try:
+        language=node(settings,label="Language")
+    except AssertionError:
+        shell("input","swipe","240","448","240","124","450");wait_panel()
+        language=node(dump("28-en-settings-scroll"),label="Language")
+    tap(language);wait_panel()
+    dialog=dump("29-language-picker")
+    tap(node(dialog,label="简体中文"));time.sleep(1.5)
+    zh_settings=dump("30-zh-settings")
+    # Locale recreation is expected; switch only in disposable emulator.
+    shell("input","keyevent","4");wait_panel()
+    home=dump("31-zh-home")
+    node(home,label="快捷")
+    zh_main=resumed()
+    assert PKG in zh_main and "MainActivity" in zh_main
+    shell("cmd","notification","post","-t","SmokeNotice1","smoke1","Example_body")
+    shell("cmd","notification","post","-t","SmokeNotice2","smoke2","Second_body")
+    time.sleep(.8)
+    tap(node(home,label="通知"));wait_panel()
+    assert_home_record(zh_main)
+    dump("32-zh-notices")
+    shell("input","keyevent","4");wait_panel()
+    home=dump("33-zh-home")
+    tap(node(home,label="快捷"));wait_panel()
+    assert_home_record(zh_main)
+    dump("34-zh-control")
+    shell("input","keyevent","4");wait_panel()
+    assert_home_record(zh_main)
     log = shell("logcat","-d")
     if "Embedded panel failed" in log or "FATAL EXCEPTION" in log:
         raise AssertionError("Legacy fallback or runtime crash occurred")

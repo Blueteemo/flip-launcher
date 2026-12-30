@@ -6,6 +6,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.TextView
 import com.flipos.launcher.R
+import androidx.core.widget.TextViewCompat
 import kotlin.math.roundToInt
 
 /** Translucent material trial: no wallpaper access or runtime blur. */
@@ -43,5 +44,16 @@ internal object F21SoftKeyVisuals {
         }
         val y = if (!enabled && position == Position.CENTER) 5 else 0
         view.setPaddingRelative(dp(start), dp(y), dp(end), dp(y))
+        // The physical soft-key zones stay fixed. English/custom app names
+        // may be wider than their zone, so fit them only when necessary.
+        val compactEnglish = enabled && r.configuration.locales[0].language == "en"
+        if (compactEnglish && position != Position.CENTER) {
+            val max = r.getDimension(size).roundToInt().coerceAtLeast(1)
+            TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(view,
+                (max * .78f).roundToInt().coerceAtLeast(1), max, 1, TypedValue.COMPLEX_UNIT_PX)
+        } else {
+            TextViewCompat.setAutoSizeTextTypeWithDefaults(view, TextViewCompat.AUTO_SIZE_TEXT_TYPE_NONE)
+            view.setTextSize(TypedValue.COMPLEX_UNIT_PX, r.getDimension(size))
+        }
     }
 }
