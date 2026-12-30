@@ -75,6 +75,15 @@ object NotificationStore {
         notifyListeners()
     }
 
+    /** A dialog may stay open as notifications arrive. Avoid clearing an
+     * unrelated row or new content that replaced the originally selected key. */
+    fun matchingVisible(selected: List<NoticeItem>): List<NoticeItem> = synchronized(lock) {
+        val current = items.associateBy { it.key }
+        selected.mapNotNull { old ->
+            current[old.key]?.takeIf { it.identity() == old.identity() }
+        }
+    }
+
     /** Suppress only the exact ongoing rows selected by the user. A changed
      * or vanished row is not hidden by a stale dialog action. */
     fun hideOngoing(selected: List<NoticeItem>): Int {

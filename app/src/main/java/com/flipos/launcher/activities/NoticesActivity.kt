@@ -120,7 +120,9 @@ private class NoticesContent(
 
     private fun focusFirst() {
         listView.post {
-            if (!active || listView.focusedChild != null) return@post
+            if (!active) return@post
+            val focused = listView.focusedChild
+            if (focused != null && listView.getChildAdapterPosition(focused) != RecyclerView.NO_POSITION) return@post
             val lm = listView.layoutManager ?: return@post
             for (i in 0 until lm.itemCount) {
                 val row = lm.findViewByPosition(i) ?: continue
@@ -150,6 +152,12 @@ private class NoticesContent(
         } else {
             emptyView.visibility = TextView.GONE
             focusFirst()
+            // If the focused row is disappearing, let RecyclerView finish its
+            // short diff animation and then establish a still-valid focus.
+            listView.post {
+                if (!active) return@post
+                listView.itemAnimator?.isRunning { focusFirst() }
+            }
         }
     }
 
@@ -199,9 +207,10 @@ private class NoticesContent(
             Toast.makeText(this, R.string.notices_nothing_to_clear, Toast.LENGTH_SHORT).show()
             return
         }
+        val matching = NotificationStore.matchingVisible(items)
         val service = NotificationCountService.instance
-        val ordinary = service?.dismissClearable(items.filter { it.clearable }.map { it.key }) ?: 0
-        val hidden = NotificationStore.hideOngoing(items)
+        val ordinary = service?.dismissClearable(matching.filter { it.clearable }.map { it.key }) ?: 0
+        val hidden = NotificationStore.hideOngoing(matching)
         if (hidden > 0) {
             Toast.makeText(this, getString(R.string.notices_hidden_here, hidden), Toast.LENGTH_SHORT).show()
         } else if (ordinary == 0) {
@@ -233,13 +242,15 @@ private class NoticesContent(
 
     fun showClearMenu() {
         if (!isNotificationAccessGranted() || NotificationStore.items.isEmpty()) return
+        val selected = adapter.itemAt(focusedPosition())
         val dialog = AlertDialog.Builder(activity)
             .setTitle(R.string.softkey_dismiss)
             .setItems(arrayOf(getString(R.string.notices_clear_current), getString(R.string.notices_clear_all))) { _, which ->
-                if (which == 0) dismissFocused() else dismissAll()
+                if (which == 0) clearItems(listOfNotNull(selected)) else dismissAll()
             }.create()
         dialog.setOnShowListener {
-            dialog.listView.requestFocus()
+            dialog.listView.isFocusableInTouchMode = true
+            dialog.listView.requestFocusFromTouch()
             dialog.listView.setSelection(0)
         }
         dialog.show()

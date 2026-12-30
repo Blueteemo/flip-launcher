@@ -166,7 +166,13 @@ try:
         page=dump("current-notices")
         tap(node(page,label="Clear"));wait_panel()
         menu=dump("current-clear-menu")
-        tap(node(menu,label=label));wait_panel()
+        node(menu,label=label)
+        if label=="Clear current notice":
+            # Real dialog DPAD-center behavior, not an injected physical F21 scan code.
+            shell("input","keyevent","23")
+        else:
+            tap(node(menu,label=label))
+        wait_panel()
     # Ordinary shell notices still test the no-PendingIntent path; an
     # isolated fixture creates a real ongoing Android notification.
     shell("cmd","notification","post","-t","SmokeNotice1","smoke1","Example_body")
@@ -203,11 +209,25 @@ try:
     post_fixture("Ongoing_fixture","Original_body",True,1)
     assert "Ongoing_fixture" not in titles(dump("17-ongoing-identical-stays-hidden"))
     post_fixture("Ongoing_fixture","Updated_body",True,1)
+    # The RecyclerView deliberately preserves its scroll anchor on inserts.
+    # Return to the top before looking for a newly inserted earlier row.
+    shell("input","keyevent","19");wait_panel()
     updated=dump("18-ongoing-update-reappears")
+    if "Updated_body" not in titles(updated):
+        shell("input","swipe","240","135","240","454","350");wait_panel()
+        updated=dump("18-ongoing-update-reappears-top")
     node(updated,label="Updated_body")
     assert system_has_fixture(1)
     post_fixture("Ordinary_fixture","Ordinary_body",False,2)
     assert system_has_fixture(2)
+    page=dump("19-menu-before-cancel")
+    tap(node(page,label="Clear"));wait_panel()
+    menu=dump("19-clear-menu")
+    node(menu,label="Clear current notice")
+    node(menu,label="Clear all notices")
+    shell("input","keyevent","4");wait_panel()
+    assert_home_record(main)
+    assert system_has_fixture(1) and system_has_fixture(2)
     clear_menu("Clear all notices")
     confirmed=dump("19-notice-confirm-all")
     tap(node(confirmed,rid="button1"));wait_panel()
@@ -215,6 +235,7 @@ try:
     assert not any(n.get("text") in {"SmokeNotice1","SmokeNotice2","Ongoing_fixture","Ordinary_fixture"} for n in empty.iter("node"))
     assert system_has_fixture(1), "Ongoing fixture was canceled by clear-all"
     assert not system_has_fixture(2), "Clearable fixture remained in system"
+    assert node(empty,label="Clear").get("enabled")=="false", "Empty Clear should be disabled"
     # Actual removal then re-post with same identity clears stale suppression.
     shell("am","broadcast","-n",fixture,"--ei","id","1","--ez","remove","true");time.sleep(.7)
     assert not system_has_fixture(1)
