@@ -173,10 +173,20 @@ try:
                 observations.append(f"mode {mode}: D-pad raw step {adj-low}")
             # Read the emulator's real public media-volume range rather than assuming 15.
             def media_volume():
-                raw=shell("cmd","media_session","volume","--stream","3","--get")
-                match=re.search(r"volume is (\d+) in range \[(\d+)\.\.(\d+)\]",raw)
-                assert match, raw
-                return tuple(map(int,match.groups()))
+                raw=shell("dumpsys","audio")
+                block=re.search(r"(?ms)^\s*- STREAM_MUSIC:\s*\n(.*?)(?=^\s*- STREAM_|\Z)",raw)
+                assert block, raw[:4000]
+                lines=block.group(1)
+                lo=re.search(r"Min:\s*(\d+)",lines)
+                hi=re.search(r"Max:\s*(\d+)",lines)
+                devices=re.search(r"Devices:\s*([^\n]+)",lines)
+                assert lo and hi and devices, lines
+                # Disposable virtual device has speaker route; use its actual
+                # current index (not another cached headset/default index).
+                assert "speaker" in devices.group(1).lower(), lines
+                val=re.search(r"speaker\)?\s*:\s*(\d+)",lines,re.I)
+                assert val, lines
+                return int(val.group(1)),int(lo.group(1)),int(hi.group(1))
             old_vol,vmin,vmax=media_volume()
             try:
                 ui=dump("07-media-range")
@@ -194,7 +204,10 @@ try:
                 assert vhigh==vmax,(vhigh,vmax)
                 observations.append(f"media stream native range {vmin}..{vmax}: touch {v0}..{vhigh}; D-pad {v0}->{v1}")
             finally:
-                shell("cmd","media_session","volume","--stream","3","--set",str(old_vol))
+                current,_,_=media_volume()
+                for _ in range(abs(current-old_vol)):
+                    shell("input","keyevent","21" if current>old_vol else "22")
+                assert media_volume()[0]==old_vol, media_volume()
             (OUT/"brightness-mode-results.txt").write_text("\n".join(observations)+"\n")
             shell("settings","put","system","screen_brightness_mode",old_mode)
             shell("settings","put","system","screen_brightness",old_value)
