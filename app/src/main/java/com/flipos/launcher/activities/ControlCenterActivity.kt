@@ -269,9 +269,9 @@ internal class ControlCenterScreen(
             }
         }
         brightness = createSlider(6, R.drawable.ic_cc_brightness_6, R.string.cc_brightness,
-            white, ::setBrightnessPercent)
+            white)
         volume = createSlider(7, R.drawable.ic_cc_volume_up, R.string.cc_media_volume,
-            0xFF55A9EF.toInt(), ::setVolumePercent)
+            0xFF55A9EF.toInt())
         for (slider in listOf(brightness, volume)) {
             panel.addView(slider.view, LinearLayout.LayoutParams(-1, 0, 89f).apply { topMargin = px(12) })
         }
@@ -377,6 +377,14 @@ internal class ControlCenterScreen(
     }
     private data class Slider(val view: LinearLayout, val name: TextView, val value: TextView, val seek: SeekBar) {
         var tracking: Boolean = false
+        var generation = 0L
+        var current: SliderState? = null
+        var writeFailed = false
+    }
+
+    private data class SliderState(val minimum: Int, val maximum: Int, val actual: Int) {
+        val progress get() = (actual - minimum).coerceIn(0, maximum - minimum)
+        val percent get() = (actual.coerceIn(0, maximum) * 100f / maximum).roundToInt()
     }
 
     private fun text(value: String, size: Int, color: Int): TextView = TextView(this).apply {
@@ -470,7 +478,7 @@ internal class ControlCenterScreen(
         return Tile(v, name, state, icon)
     }
 
-    private fun createSlider(index: Int, resId: Int, label: Int, tint: Int, change: (Int) -> Unit): Slider {
+    private fun createSlider(index: Int, resId: Int, label: Int, tint: Int): Slider {
         val v = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL
             background = background(false, 24)
@@ -484,7 +492,8 @@ internal class ControlCenterScreen(
         header.addView(value, LinearLayout.LayoutParams(-2, -2))
         v.addView(header, LinearLayout.LayoutParams(-1, 0, 1f))
         val bar = SeekBar(this).apply {
-            max = 100; progress = 0
+            max = if (index == 6) 255 else 1; progress = 0
+            isEnabled = index == 6
             isFocusable = false; isFocusableInTouchMode = false
             // Rounded native seek track, drawn in a bounded, fixed-size layer.
             fun capsule(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = px(12).toFloat() }
@@ -516,14 +525,33 @@ internal class ControlCenterScreen(
             override fun onStartTrackingTouch(seekBar: SeekBar) {
                 v.requestFocus()
                 slider.tracking = true
+                slider.generation++
+                slider.writeFailed = false
             }
             override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
-                if (fromUser && (index != 6 || mayWriteBrightness())) change(progress)
+                if (!fromUser) return
+                if (index == 6 && !mayWriteBrightness()) return
+                slider.generation++
+                val actual = if (index == 6) writeBrightnessRaw(progress) else
+                    writeVolumeIndex(progress + (slider.current?.minimum ?: 0))
+                if (actual == null) {
+                    updateSlider(slider, if (index == 6) readBrightnessState() else readVolumeState())
+                    if (!slider.writeFailed) {
+                        slider.writeFailed = true
+                        if (index == 6) Toast.makeText(this@ControlCenterScreen, R.string.cc_brightness_unavailable, Toast.LENGTH_SHORT).show()
+                        else unavailable()
+                    }
+                } else {
+                    // Show the real readback now, but never move a thumb under
+                    // the user's finger. External snapshots are stale while dragging.
+                    updateSlider(slider, actual)
+                }
             }
             override fun onStopTrackingTouch(seekBar: SeekBar) {
                 slider.tracking = false
+                slider.generation++
+                updateSlider(slider, if (index == 6) readBrightnessState() else readVolumeState())
                 if (index == 6 && !mayWriteBrightness()) requestBrightnessAccess()
-                refreshStates()
             }
         })
         v.setOnClickListener {
@@ -547,7 +575,7 @@ internal class ControlCenterScreen(
         val wifiStatus: Int, val wifiOn: Boolean,
         val btStatus: Int, val btOn: Boolean,
         val dndStatus: Int, val dndOn: Boolean,
-        val brightness: Int?, val volume: Int?,
+        val brightness: SliderState?, val volume: SliderState?,
         val cameraScanned: Boolean, val cameraId: String?,
     )
 
@@ -556,12 +584,14 @@ internal class ControlCenterScreen(
         if (stateLoading) { stateAgain = true; return }
         stateLoading = true
         val scanCamera = !cameraChecked
+        val brightnessGeneration = brightness.generation
+        val volumeGeneration = volume.generation
         statusLoader.load(
             produce = { runCatching { readSystemSnapshot(scanCamera) }.getOrNull() },
             consume = { snapshot ->
                 stateLoading = false
                 if (!active || isDestroyed) { stateAgain = false; return@load }
-                if (snapshot != null) applySystemSnapshot(snapshot)
+                if (snapshot != null) applySystemSnapshot(snapshot, brightnessGeneration, volumeGeneration)
                 if (stateAgain) { stateAgain = false; refreshStates() }
             },
         )
@@ -591,18 +621,17 @@ internal class ControlCenterScreen(
             filter != NotificationManager.INTERRUPTION_FILTER_ALL
         val dndStatus = when { filter == null || filter == NotificationManager.INTERRUPTION_FILTER_UNKNOWN -> R.string.cc_unknown
             dnd -> R.string.cc_on; else -> R.string.cc_off }
-        val brightnessRaw = runCatching { Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) }.getOrNull()
         val discovered = if (scanCamera && Build.VERSION.SDK_INT >= 23) runCatching {
             cm?.cameraIdList?.firstOrNull { id ->
                 cm?.getCameraCharacteristics(id)?.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
             }
         }.getOrNull() else null
         return SystemSnapshot(wifiStatus, connected || wifiEnabled == true, btStatus, btEnabled == true,
-            dndStatus, dnd, brightnessRaw?.let { (it.coerceIn(0,255) * 100f / 255).roundToInt() },
-            readVolumePercent(), scanCamera, discovered)
+            dndStatus, dnd, readBrightnessState(),
+            readVolumeState(), scanCamera, discovered)
     }
 
-    private fun applySystemSnapshot(s: SystemSnapshot) {
+    private fun applySystemSnapshot(s: SystemSnapshot, brightnessGeneration: Long, volumeGeneration: Long) {
         setTile(0, s.wifiStatus, s.wifiOn)
         setTile(1, s.btStatus, s.btOn)
         if (s.cameraScanned) {
@@ -614,8 +643,10 @@ internal class ControlCenterScreen(
         setTile(3, R.string.cc_settings)
         setTile(4, s.dndStatus, s.dndOn)
         setTile(5, R.string.cc_open)
-        updateSlider(brightness, s.brightness)
-        updateSlider(volume, s.volume)
+        if (!brightness.tracking && brightness.generation == brightnessGeneration)
+            updateSlider(brightness, s.brightness)
+        if (!volume.tracking && volume.generation == volumeGeneration)
+            updateSlider(volume, s.volume)
     }
 
     private fun applyTorchState() {
@@ -625,13 +656,20 @@ internal class ControlCenterScreen(
             torchOn == true -> R.string.cc_on; torchOn == false -> R.string.cc_off; else -> R.string.cc_unavailable }, torchOn == true)
     }
 
-    private fun updateSlider(slider: Slider, percent: Int?) {
-        if (percent == null) {
+    private fun updateSlider(slider: Slider, state: SliderState?) {
+        if (state == null) {
             slider.value.text = getString(R.string.cc_unknown)
+            if (!slider.tracking && slider === volume) slider.seek.isEnabled = false
             return
         }
-        slider.value.text = getString(R.string.cc_percent, percent)
-        if (!slider.tracking && slider.seek.progress != percent) slider.seek.progress = percent
+        slider.value.text = getString(R.string.cc_percent, state.percent)
+        if (!slider.tracking) {
+            slider.current = state
+            slider.seek.isEnabled = true
+            val maximum = state.maximum - state.minimum
+            if (slider.seek.max != maximum) slider.seek.max = maximum
+            if (slider.seek.progress != state.progress) slider.seek.progress = state.progress
+        }
     }
 
     private fun openWifi() {
@@ -693,41 +731,56 @@ internal class ControlCenterScreen(
         brightnessGrantPending = false
         openSettings(Settings.ACTION_DISPLAY_SETTINGS)
     }
-    private fun setBrightnessPercent(percent: Int) {
-        if (!mayWriteBrightness()) { requestBrightnessAccess(); return }
-        // Android 11 synchronizes this public integer setting with its
-        // brightness float. Never write SCREEN_BRIGHTNESS_MODE: on AOSP the
-        // auto-brightness controller can consume user brightness changes
-        // without disabling the ambient sensor. The private auto-adjustment
-        // setting is not writable by ordinary modern-target applications.
-        // OEMs may behave differently; always read the actual setting back.
-        val success = runCatching {
-            Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS,
-                (percent.coerceIn(0,100) * 255f / 100).roundToInt().coerceAtLeast(1))
-        }.getOrDefault(false)
-        if (!success) Toast.makeText(this, R.string.cc_brightness_unavailable, Toast.LENGTH_SHORT).show()
-        refreshStates()
-    }
-    private fun readVolumePercent(): Int? = runCatching {
-        val a = audio ?: return null
-        val max = a.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        if (max <= 0) null else (a.getStreamVolume(AudioManager.STREAM_MUSIC) * 100f / max).roundToInt()
+    private fun readBrightnessState(): SliderState? = runCatching {
+        SliderState(0, 255, Settings.System.getInt(contentResolver,
+            Settings.System.SCREEN_BRIGHTNESS).coerceIn(0, 255))
     }.getOrNull()
-    private fun setVolumePercent(percent: Int) {
-        val a = audio ?: run { unavailable(); return }
+
+    private fun writeBrightnessRaw(raw: Int): SliderState? {
+        if (!mayWriteBrightness()) return null
+        // Public raw brightness; never write SCREEN_BRIGHTNESS_MODE.
+        // Prevent an accidental totally black display at the left endpoint.
+        val target = raw.coerceIn(1, 255)
         val success = runCatching {
-            val max = a.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-            if (a.isVolumeFixed || max <= 0) false
-            else { a.setStreamVolume(AudioManager.STREAM_MUSIC, (max * percent.coerceIn(0,100)/100f).roundToInt(), 0); true }
+            val previous = readBrightnessState()
+            previous?.actual == target || Settings.System.putInt(contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS, target)
         }.getOrDefault(false)
-        if (!success) unavailable()
-        refreshStates()
+        return if (success) readBrightnessState() else null
     }
+
+    private fun readVolumeState(): SliderState? = runCatching {
+        val a = audio ?: return null
+        val stream = AudioManager.STREAM_MUSIC
+        val min = if (Build.VERSION.SDK_INT >= 28) a.getStreamMinVolume(stream) else 0
+        val max = a.getStreamMaxVolume(stream)
+        if (a.isVolumeFixed || min >= max) null
+        else SliderState(min, max, a.getStreamVolume(stream).coerceIn(min, max))
+    }.getOrNull()
+
+    private fun writeVolumeIndex(index: Int): SliderState? {
+        val a = audio ?: return null
+        val state = readVolumeState() ?: return null
+        val target = index.coerceIn(state.minimum, state.maximum)
+        return runCatching {
+            if (target != state.actual)
+                a.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+            // Bluetooth and safe-volume policy may clamp the requested value.
+            readVolumeState()
+        }.getOrNull()
+    }
+
     private fun adjustSlider(index: Int, delta: Int) {
+        val slider = if (index == 6) brightness else volume
+        slider.generation++
         if (index == 6) {
             if (!mayWriteBrightness()) { requestBrightnessAccess(); return }
-            val current = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
-            setBrightnessPercent(((current * 100f / 255).roundToInt() + delta * 5).coerceIn(0,100))
+            val current = readBrightnessState() ?: run { unavailable(); return }
+            // Keyboard remains fast coarse control; touch uses all 256 raw positions.
+            val target = current.actual + (255f / 20f).roundToInt() * delta
+            val result = writeBrightnessRaw(target)
+            if (result == null) Toast.makeText(this, R.string.cc_brightness_unavailable, Toast.LENGTH_SHORT).show()
+            updateSlider(slider, result ?: readBrightnessState())
         } else {
             val a = audio ?: run { unavailable(); return }
             if (!runCatching {
@@ -737,7 +790,7 @@ internal class ControlCenterScreen(
                     true
                 }
             }.getOrDefault(false)) unavailable()
-            refreshStates()
+            updateSlider(slider, readVolumeState())
         }
     }
 

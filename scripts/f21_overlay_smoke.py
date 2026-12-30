@@ -147,6 +147,52 @@ try:
                 observations.append(f"mode {mode}: brightness {before} -> {actual_value}, mode retained")
                 after=dump("07-brightness-adjusted-"+mode)
                 node(after,label="Screen brightness")
+                # Adjacent short touch steps must distinguish fine raw levels:
+                # 4 physical px on this 480-wide track is only about 3 levels.
+                mid=(x1+x2)//2
+                yy=(y1+y2)//2
+                shell("input","tap",str(mid),str(yy))
+                first=int(shell("settings","get","system","screen_brightness").strip())
+                shell("input","tap",str(mid+4),str(yy))
+                second=int(shell("settings","get","system","screen_brightness").strip())
+                assert 1 <= second-first <= 5, (mode,first,second)
+                shell("input","swipe",str(mid+4),str(yy),str(x2-1),str(yy),"350")
+                high=int(shell("settings","get","system","screen_brightness").strip())
+                assert high >= 250, high
+                shell("input","swipe",str(x2-1),str(yy),str(x1+1),str(yy),"350")
+                low=int(shell("settings","get","system","screen_brightness").strip())
+                assert 1 <= low <= 5, low
+                assert shell("settings","get","system","screen_brightness_mode").strip()==mode
+                observations.append(f"mode {mode}: adjacent raw levels {first}->{second}, drag endpoints {low}..{high}")
+                # D-pad coarse control remains ~5% from the lower endpoint.
+                shell("input","keyevent","22")
+                adj=int(shell("settings","get","system","screen_brightness").strip())
+                assert 12 <= adj-low <= 14, (low,adj)
+                observations.append(f"mode {mode}: D-pad raw step {adj-low}")
+            # Read the emulator's real public media-volume range rather than assuming 15.
+            def media_volume():
+                raw=shell("cmd","media_session","volume","--stream","3","--get")
+                match=re.search(r"volume is (\d+) in range \[(\d+)\.\.(\d+)\]",raw)
+                assert match, raw
+                return tuple(map(int,match.groups()))
+            old_vol,vmin,vmax=media_volume()
+            try:
+                ui=dump("07-media-range")
+                seek=next(n for n in ui.iter("node") if n.get("class")=="android.widget.SeekBar" and n.get("content-desc")=="Media volume")
+                vx1,vy1,vx2,vy2=map(int,re.findall(r"\d+",seek.get("bounds","")))
+                yy=(vy1+vy2)//2
+                shell("input","swipe",str((vx1+vx2)//2),str(yy),str(vx1+1),str(yy),"300")
+                v0,_,_=media_volume()
+                assert v0==vmin,(v0,vmin)
+                shell("input","keyevent","22")
+                v1,_,_=media_volume()
+                assert v1==vmin+1,(v0,v1)
+                shell("input","swipe",str(vx1+1),str(yy),str(vx2-1),str(yy),"350")
+                vhigh,_,_=media_volume()
+                assert vhigh==vmax,(vhigh,vmax)
+                observations.append(f"media stream native range {vmin}..{vmax}: touch {v0}..{vhigh}; D-pad {v0}->{v1}")
+            finally:
+                shell("cmd","media_session","volume","--stream","3","--set",str(old_vol))
             (OUT/"brightness-mode-results.txt").write_text("\n".join(observations)+"\n")
             shell("settings","put","system","screen_brightness_mode",old_mode)
             shell("settings","put","system","screen_brightness",old_value)
