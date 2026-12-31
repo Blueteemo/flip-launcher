@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Disposable Android 11 emulator only; no attached physical-device use."""
-import os, pathlib, re, subprocess, sys, time, xml.etree.ElementTree as ET
+import os, pathlib, re, struct, subprocess, sys, time, zlib, xml.etree.ElementTree as ET
 
 ADB = os.environ.get("ADB", "adb")
 PKG = "com.flipos.launcher.zhcn.test"
@@ -49,57 +49,56 @@ def wait_panel():
     time.sleep(.8)
 
 def footer_motion(home, tag):
-    """Record the real Quick interaction, compare blank footer pixels
-    across decoded frames, and require both opening and closing content motion."""
+    """Capture real Quick transitions as a burst of raw screenshots.
+    No hardware video encoder dependency; compare every captured frame."""
     quick=node(home,label="Quick")
     x1,y1,x2,y2=map(int,re.findall(r"\d+",quick.get("bounds","")))
-    # Both Home and panel share the same footer geometry. Sample only
-    # the bottom of the bar and avoid its central focus underline.
     width,height=480,640
-    # Captured screenrecord may omit unchanged frames; record the genuine
-    # transition and use decoded raw RGB rather than screenshot-by-screenshot
-    # PNG polling that may miss a short material pulse.
-    remote="/sdcard/flip-footer-"+tag+".mp4"
-    shell("rm","-f",remote)
-    video=subprocess.Popen([ADB,"shell","screenrecord","--size","480x640","--bit-rate","10000000","--time-limit","3",remote],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
-    try:
-        time.sleep(.7)
-        tap(quick)
-        time.sleep(.55)
-        shell("input","keyevent","4")
-        stdout,stderr=video.communicate(timeout=8)
-        assert video.returncode==0,(stdout,stderr)
-    finally:
-        if video.poll() is None: video.kill();video.wait()
-    destination=OUT/("footer-"+tag+".mp4")
-    adb("pull",remote,str(destination))
-    shell("rm","-f",remote)
-    raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(destination),"-map","0:v:0","-f","rawvideo","-pix_fmt","rgb24","-vsync","0","-"])
-    stride=width*height*3
-    count=len(raw)//stride
-    assert count>=6 and len(raw)%stride==0,(tag,count)
-    # The y coordinate comes from the actual footer labels, rather than
-    # assuming the Android navigation inset / bottom of the display.
     rects=[(105,y2-8,175,y2-3),(305,y2-8,375,y2-3)]
-    def sample(frame):
-        return b"".join(raw[frame*stride+(y*width+x0)*3:frame*stride+(y*width+x2)*3]
-          for x0,y0,x2,y3 in rects for y in range(y0,y3))
-    def content(frame):
-        # Central tile area changes visibly; never confuse a static recording
-        # with a successful transition capture.
-        return b"".join(raw[frame*stride+(y*width+100)*3:frame*stride+(y*width+380)*3]
-          for y in range(105,440,8))
+    frames=[]
+    def capture(stage):
+        raw=adb("exec-out","screencap")
+        w,h,fmt=struct.unpack_from("<III",raw)
+        offset=len(raw)-w*h*4
+        assert (w,h)==(width,height) and fmt in (1,2) and offset in (12,16),(w,h,fmt,offset)
+        frames.append((stage,time.monotonic(),raw[offset:]))
+    def burst(stage,command):
+        proc=subprocess.Popen([ADB,"shell","input",*command],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+        until=time.monotonic()+.7
+        while time.monotonic()<until: capture(stage)
+        output,err=proc.communicate(timeout=5)
+        assert proc.returncode==0,(output,err)
+    capture("baseline")
+    burst("entry",["tap",str((x1+x2)//2),str((y1+y2)//2)])
+    capture("open")
+    burst("exit",["keyevent","4"])
+    capture("home")
+    def sample(raw,regions):
+        return b"".join(raw[(y*width+x0)*4:(y*width+x2)*4]
+          for x0,y0,x2,y3 in regions for y in range(y0,y3))
+    def content(raw):
+        return b"".join(raw[(y*width+100)*4:(y*width+380)*4] for y in range(105,440,8))
     def mae(a,b): return sum(abs(x-y) for x,y in zip(a,b))/len(a)
-    baseline=sample(0)
-    values=[mae(baseline,sample(i)) for i in range(count)]
-    content_diff=[mae(content(0),content(i)) for i in range(count)]
+    first=frames[0][2]
+    samples=[(stage,t-frames[0][1],mae(sample(first,rects),sample(raw,rects)),
+              mae(content(first),content(raw))) for stage,t,raw in frames]
+    def png(raw):
+        def chunk(kind,data):
+            return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
+        data=b"".join(b"\0"+raw[y*width*4:(y+1)*width*4] for y in range(height))
+        return b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",width,height,8,6,0,0,0))+chunk(b"IDAT",zlib.compress(data))+chunk(b"IEND",b"")
+    for i,(stage,t,raw) in enumerate(frames):
+        (OUT/(f"footer-{tag}-{i:02d}-{stage}.png")).write_bytes(png(raw))
+    values=[x[2] for x in samples]
+    diff=[x[3] for x in samples]
     (OUT/("footer-"+tag+".txt")).write_text(
-        f"frames={count}, footer y={y1}..{y2}, max footer mean RGB delta={max(values):.3f}, "
-        f"max content mean RGB delta={max(content_diff):.3f}\n"+
-        "\n".join(f"{i}: footer {a:.3f}, content {b:.3f}" for i,(a,b) in enumerate(zip(values,content_diff)))+"\n")
-    assert max(content_diff)>8,(tag,max(content_diff))
-    assert content_diff[-1]<5,(tag,content_diff[-1])
-    assert max(values)<3.0,(tag,max(values))
+        f"frames={len(samples)}, footer y={y1}..{y2}, max footer mean RGBA delta={max(values):.3f}, "
+        f"max content mean RGBA delta={max(diff):.3f}\n"+
+        "\n".join(f"{stage} {t:.3f}s: footer {a:.3f}, content {b:.3f}" for stage,t,a,b in samples)+"\n")
+    assert len([x for x in samples if x[0]=="entry"])>=3 and len([x for x in samples if x[0]=="exit"])>=3,samples
+    assert max(diff)>6,(tag,max(diff))
+    assert diff[-1]<5,(tag,diff[-1])
+    assert max(values)<2.0,(tag,max(values))
     final=dump("footer-"+tag+"-home")
     node(final,label="Quick")
     return final
