@@ -10,6 +10,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
@@ -357,6 +358,9 @@ internal class HomePlaybackCard @JvmOverloads constructor(
             } else {
                 isFocusable = true
                 isClickable = true
+                // Glyph paints its own focus/pressed state. Android 8+ would
+                // otherwise overlay the default rectangular focus highlight.
+                if (Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
                 importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
             }
         }
@@ -379,7 +383,7 @@ internal class HomePlaybackCard @JvmOverloads constructor(
             canvas.scale(meterScale, meterScale)
             if (isFocused || isPressed) {
                 paint.color = if (isFocused) 0x547FBDD7 else 0x35FFFFFF
-                canvas.drawRoundRect(-21f, -21f, 21f, 21f, 9f, 9f, paint)
+                canvas.drawRoundRect(-21f, -21f, 21f, 21f, 13f, 13f, paint)
             }
             paint.color = 0xFFF8F9FC.toInt()
             when (kind) {
