@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Isolated emulator playback-card test, using only the disposable synthetic session."""
-import os, pathlib, re, subprocess, sys, time, xml.etree.ElementTree as ET
+import os, pathlib, re, struct, subprocess, sys, time, xml.etree.ElementTree as ET
 ADB=os.environ.get("ADB","adb")
 PKG="com.flipos.launcher.zhcn.test"
 MAIN=PKG+"/com.flipos.launcher.activities.MainActivity"
@@ -12,11 +12,32 @@ def adb(*a,**kw): return subprocess.check_output([ADB,*a],**kw)
 def shell(*a): return adb("shell",*a).decode(errors="replace")
 def wait(s=1): time.sleep(s)
 def dump(name):
-    shell("uiautomator","dump","/sdcard/media-smoke.xml")
-    xml=adb("exec-out","cat","/sdcard/media-smoke.xml")
-    (OUT/(name+".xml")).write_bytes(xml)
+    # uiautomator requires a genuinely idle window. Do not accept a stale XML
+    # from the previous screen on a transient "could not get idle state".
+    for _ in range(3):
+        shell("rm","-f","/sdcard/media-smoke.xml")
+        reply=shell("uiautomator","dump","/sdcard/media-smoke.xml")
+        if "dumped to:" in reply:
+            xml=adb("exec-out","cat","/sdcard/media-smoke.xml")
+            (OUT/(name+".xml")).write_bytes(xml)
+            (OUT/(name+".png")).write_bytes(adb("exec-out","screencap","-p"))
+            return ET.fromstring(xml)
+        wait(.6)
     (OUT/(name+".png")).write_bytes(adb("exec-out","screencap","-p"))
-    return ET.fromstring(xml)
+    raise AssertionError(f"Idle XML dump unavailable: {name}")
+def live_progress_pixels(name, progress_bounds):
+    # Use precise raw screenshot pixels for the moving progress line; polling
+    # uiautomator while the elapsed text ticks once per second is not valid.
+    raw=adb("exec-out","screencap")
+    width,height,fmt=struct.unpack_from("<III",raw)
+    assert fmt in (1,2), (width,height,fmt)
+    offset=len(raw)-width*height*4
+    assert offset in (12,16), (width,height,offset)
+    x1,y1,x2,y2=progress_bounds
+    y=(y1+y2)//2
+    pixels=raw[offset+(y*width+x1)*4:offset+(y*width+x2)*4]
+    (OUT/(name+".png")).write_bytes(adb("exec-out","screencap","-p"))
+    return pixels
 def find(root,rid=None,labels=()):
     for n in root.iter("node"):
         if rid and n.get("resource-id","").endswith("/"+rid): return n
@@ -96,13 +117,28 @@ assert node(focused,"home_media_toggle").get("focused")=="true"
 key(23)
 assert node(dump("05-resumed-via-ok"),"home_media_toggle").get("content-desc") in ("Pause","暂停")
 key(20)
-assert node(dump("06-menu-focus"),"softkey_center").get("focused")=="true"
+home=dump("06-menu-focus")
+assert node(home,"softkey_center").get("focused")=="true"
+# Full mode's real elapsed timer updates while playing, so enter it paused
+# and use raw live pixels (not idle accessibility dumps) while it advances.
+tap(node(home,"home_media_toggle"))
+assert node(dump("06-paused-for-modes"),"home_media_toggle").get("content-desc") in ("Play","播放")
 full=mode("full")
 node(full,"home_media_previous"); node(full,"home_media_next")
+toggle=node(full,"home_media_toggle")
+assert toggle.get("content-desc") in ("Play","播放")
 before=node(full,"home_media_elapsed").get("text")
-wait(2)
-assert node(dump("07-full-progress"),"home_media_elapsed").get("text")!=before
-tap(node(full,"home_media_next"))
+track_bounds=bounds(node(full,"home_media_progress"))
+tap(toggle)
+first_pixels=live_progress_pixels("07-full-progress-playing-early",track_bounds)
+wait(3)
+second_pixels=live_progress_pixels("07-full-progress-playing-later",track_bounds)
+assert first_pixels != second_pixels, "Live progress pixels did not advance"
+tap(toggle)
+after=dump("07-full-progress-paused")
+assert node(after,"home_media_toggle").get("content-desc") in ("Play","播放")
+assert node(after,"home_media_elapsed").get("text")!=before
+tap(node(after,"home_media_next"))
 assert node(dump("08-next"),"home_media_title").get("text")=="Smoke Track 2"
 tap(node(dump("08-next-current"),"home_media_previous"))
 assert node(dump("09-prev"),"home_media_title").get("text")=="Smoke Track 1"
