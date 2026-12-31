@@ -87,7 +87,10 @@ tap(node(standard,"home_media_toggle"))
 paused=dump("03-standard-paused")
 assert node(paused,"home_media_toggle").get("content-desc") in ("Play","播放")
 # Existing focus parking: blank touch then Down returns to menu; Up opens the media target.
-shell("input","tap","300","525");wait(.3);key(20);key(19)
+_, _, _, card_bottom = bounds(node(paused,"home_media_card"))
+_, footer_top, _, _ = bounds(node(paused,"softkey_right"))
+assert footer_top-card_bottom>=8, (card_bottom,footer_top)
+shell("input","tap","300",str((card_bottom+footer_top)//2));wait(.3);key(20);key(19)
 focused=dump("04-focused-toggle")
 assert node(focused,"home_media_toggle").get("focused")=="true"
 key(23)
