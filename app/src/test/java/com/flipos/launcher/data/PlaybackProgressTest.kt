@@ -6,8 +6,8 @@ import com.flipos.launcher.data.LauncherPrefs.PlaybackCard
 
 class PlaybackProgressTest {
     @Test fun defaultAndStableKeys() {
-        assertEquals(PlaybackCard.STANDARD, PlaybackCard.fromKey(null))
-        assertEquals(PlaybackCard.STANDARD, PlaybackCard.fromKey("future"))
+        assertEquals(PlaybackCard.COMPACT, PlaybackCard.fromKey(null))
+        assertEquals(PlaybackCard.COMPACT, PlaybackCard.fromKey("future"))
         PlaybackCard.entries.forEach { assertEquals(it, PlaybackCard.fromKey(it.key)) }
     }
 

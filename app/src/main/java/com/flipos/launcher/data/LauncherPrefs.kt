@@ -229,7 +229,9 @@ class LauncherPrefs(context: Context) {
         FULL("full", R.string.playback_card_full);
 
         companion object {
-            fun fromKey(key: String?) = entries.firstOrNull { it.key == key } ?: STANDARD
+            // New installs default to the least intrusive card. Every saved
+            // explicit choice remains keyed exactly as before.
+            fun fromKey(key: String?) = entries.firstOrNull { it.key == key } ?: COMPACT
         }
     }
 

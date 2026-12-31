@@ -109,6 +109,15 @@ tap(node(dump("wallpaper-picker"),"thumb"));wait(2)
 assert "selected-wallpaper-frost.bin" in shell("run-as",PKG,"ls","cache")
 key(4);key(4);wait()
 shell("am","start-foreground-service","-n",FIXTURE);wait(2)
+default=dump("02-default-compact")
+assert node(default,"home_media_title").get("text")=="Smoke Track 1"
+assert find(default,"home_media_progress") is None
+assert node(default,"home_media_toggle").get("content-desc") in ("Pause","暂停")
+tap(node(default,"home_media_toggle"))
+assert node(dump("02-default-compact-paused"),"home_media_toggle").get("content-desc") in ("Play","播放")
+standard=mode("standard")
+assert node(standard,"home_media_progress") is not None
+tap(node(standard,"home_media_toggle"))
 standard=dump("02-standard-playing")
 assert node(standard,"home_media_title").get("text")=="Smoke Track 1"
 assert node(standard,"home_media_artist").get("text")=="Fixture Artist"
@@ -227,4 +236,4 @@ shell("am","force-stop",FIXTURE_PKG)
 # A stock Nexus launcher startup crash when wm size changes is unrelated.
 crashes=re.findall(r"FATAL EXCEPTION[^\n]*\n[^\n]*Process: ([^,\n]+)",(OUT/"logcat.txt").read_text())
 assert not any(p==PKG or p.startswith(PKG+":") or p==FIXTURE_PKG or p.startswith(FIXTURE_PKG+":") for p in crashes),crashes
-(OUT/"result.txt").write_text("PASS: no session and no notification access hide the card; Standard by default, pause holds metadata; Home D-pad/up/OK/down, media previous/next, progress, settings four modes, drawer hide and return, ended session, rounded focus corner, and compact animated/still meter. Synthetic session only; no audio played.\n")
+(OUT/"result.txt").write_text("PASS: no session and no notification access hide the card; Compact by default, pause holds metadata; Home D-pad/up/OK/down, media previous/next, progress, settings four modes, drawer hide and return, ended session, rounded focus corner, and compact animated/still meter. Synthetic session only; no audio played.\n")
