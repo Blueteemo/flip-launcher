@@ -142,19 +142,34 @@ tap(node(after,"home_media_next"))
 assert node(dump("08-next"),"home_media_title").get("text")=="Smoke Track 2"
 tap(node(dump("08-next-current"),"home_media_previous"))
 assert node(dump("09-prev"),"home_media_title").get("text")=="Smoke Track 1"
-tap(node(dump("09-home"),"softkey_center"))
-assert find(dump("10-drawer-hides-media"),"home_media_title") is None
-key(4)
-assert node(dump("11-return-home"),"home_media_title").get("text")=="Smoke Track 1"
 compact=mode("compact")
 assert node(compact,"home_media_title").get("text")=="Smoke Track 1"
 assert find(compact,"home_media_previous") is None
 assert find(compact,"home_media_duration") is None
+tap(node(compact,"home_media_toggle"))
+compact_playing=dump("mode-compact-playing")
+assert node(compact_playing,"home_media_toggle").get("content-desc") in ("Pause","暂停")
+tap(node(compact_playing,"home_media_toggle"))
 off=mode("off")
 assert find(off,"home_media_title") is None
 assert "F21 smoke audio session" in shell("dumpsys","media_session")
 standard=mode("standard")
 assert node(standard,"home_media_title").get("text")=="Smoke Track 1"
+# Use the physical-key-style menu entry: a prior tap leaves focus parked
+# on Home and the first touchscreen tap of a focusable menu can only focus.
+# Check menu focus explicitly before OK, and require that the drawer actually opened.
+center=node(standard,"softkey_center")
+if center.get("focused")!="true":
+    _, _, _, card_bottom=bounds(node(standard,"home_media_card"))
+    _, footer_top, _, _=bounds(center)
+    shell("input","tap","300",str((card_bottom+footer_top)//2));wait(.3);key(20)
+    assert node(dump("09-menu-ready"),"softkey_center").get("focused")=="true"
+key(23)
+drawer=dump("10-drawer-hides-media")
+node(drawer,"apps_grid")
+assert find(drawer,"home_media_title") is None
+key(4)
+assert node(dump("11-return-home"),"home_media_title").get("text")=="Smoke Track 1"
 shell("am","stop-service","-n",FIXTURE);wait(2)
 assert find(dump("12-session-ended"),"home_media_title") is None
 shell("am","start-foreground-service","-n",FIXTURE);wait(2)
