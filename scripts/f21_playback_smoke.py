@@ -5,7 +5,8 @@ ADB=os.environ.get("ADB","adb")
 PKG="com.flipos.launcher.zhcn.test"
 MAIN=PKG+"/com.flipos.launcher.activities.MainActivity"
 LISTENER=PKG+"/com.flipos.launcher.service.NotificationCountService"
-FIXTURE="com.flipos.launcher.smoke.fixture/.MediaFixtureService"
+FIXTURE_PKG="com.flipos.launcher.smoke.fixture"
+FIXTURE=FIXTURE_PKG+"/.MediaFixtureService"
 OUT=pathlib.Path(sys.argv[1]); OUT.mkdir(parents=True,exist_ok=True)
 
 def adb(*a,**kw): return subprocess.check_output([ADB,*a],**kw)
@@ -171,14 +172,16 @@ node(drawer,"apps_grid")
 assert find(drawer,"home_media_title") is None
 key(4)
 assert node(dump("11-return-home"),"home_media_title").get("text")=="Smoke Track 1"
-shell("am","stop-service","-n",FIXTURE);wait(2)
+# Android 11 am stop-service can report "Service stopped" with exit 255.
+# Ending the isolated fixture process is a deterministic equivalent session loss.
+shell("am","force-stop",FIXTURE_PKG);wait(2)
 assert find(dump("12-session-ended"),"home_media_title") is None
 shell("am","start-foreground-service","-n",FIXTURE);wait(2)
 node(dump("13-restarted"),"home_media_title")
 shell("cmd","notification","disallow_listener",LISTENER)
 shell("am","force-stop",PKG);shell("am","start","-n",MAIN);wait(2)
 assert find(dump("14-no-notification-access"),"home_media_title") is None
-shell("am","stop-service","-n",FIXTURE)
+shell("am","force-stop",FIXTURE_PKG)
 (OUT/"logcat.txt").write_text(shell("logcat","-d"))
 assert "FATAL EXCEPTION" not in (OUT/"logcat.txt").read_text()
 (OUT/"result.txt").write_text("PASS: no session and no notification access hide the card; Standard by default, pause holds metadata; Home D-pad/up/OK/down, media previous/next, progress, settings four modes, drawer hide and return, and ended session. Synthetic session only; no audio played.\n")
