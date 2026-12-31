@@ -50,9 +50,10 @@ internal class HomePlaybackObserver(context: Context, private val update: (HomeP
     private val manager = app.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
     private val listenerComponent = ComponentName(app, NotificationCountService::class.java)
     private val handler = Handler(Looper.getMainLooper())
-    private data class Entry(val controller: MediaController, val callback: MediaController.Callback)
+    private class Entry(val controller: MediaController, val callback: MediaController.Callback,
+                        var metadata: MediaMetadata?, var state: PlaybackState?)
     private val entries = LinkedHashMap<MediaSession.Token, Entry>()
-    private var selected: MediaController? = null
+    private var selected: Entry? = null
     private var running = false
     private val listener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
         if (running) setControllers(controllers.orEmpty())
@@ -97,8 +98,12 @@ internal class HomePlaybackObserver(context: Context, private val update: (HomeP
             val token = controller.sessionToken
             val entry = entries[token] ?: run {
                 val callback = object : MediaController.Callback() {
-                    override fun onMetadataChanged(metadata: MediaMetadata?) { if (running) publish() }
-                    override fun onPlaybackStateChanged(state: PlaybackState?) { if (running) publish() }
+                    override fun onMetadataChanged(metadata: MediaMetadata?) {
+                        if (running) { entries[token]?.metadata = metadata; publish() }
+                    }
+                    override fun onPlaybackStateChanged(state: PlaybackState?) {
+                        if (running) { entries[token]?.state = state; publish() }
+                    }
                     override fun onSessionDestroyed() {
                         if (running) {
                             entries.remove(token)?.let { runCatching { it.controller.unregisterCallback(it.callback) } }
@@ -108,7 +113,8 @@ internal class HomePlaybackObserver(context: Context, private val update: (HomeP
                 }
                 val added = runCatching { controller.registerCallback(callback, handler) }.isSuccess
                 if (!added) return@forEach
-                Entry(controller, callback)
+                Entry(controller, callback, runCatching { controller.metadata }.getOrNull(),
+                    runCatching { controller.playbackState }.getOrNull())
             }
             reordered[token] = entry
         }
@@ -125,10 +131,10 @@ internal class HomePlaybackObserver(context: Context, private val update: (HomeP
             state == PlaybackState.STATE_SKIPPING_TO_QUEUE_ITEM,
     )
 
-    private fun snapshot(controller: MediaController): HomePlayback? = runCatching {
-        val state = controller.playbackState ?: return null
+    private fun snapshot(entry: Entry): HomePlayback? = runCatching {
+        val state = entry.state ?: return null
         if (priority(state.state) == 0) return null
-        val metadata = controller.metadata ?: return null
+        val metadata = entry.metadata ?: return null
         val title = metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
             ?.takeIf { it.isNotBlank() } ?: metadata.getString(MediaMetadata.METADATA_KEY_TITLE)
         if (title.isNullOrBlank()) return null
@@ -155,12 +161,12 @@ internal class HomePlaybackObserver(context: Context, private val update: (HomeP
         var best: HomePlayback? = null
         selected = null
         entries.values.forEach { entry ->
-            val p = runCatching { priority(entry.controller.playbackState?.state ?: PlaybackState.STATE_NONE) }.getOrDefault(0)
+            val p = priority(entry.state?.state ?: PlaybackState.STATE_NONE)
             if (p > bestPriority) {
-                val data = snapshot(entry.controller)
+                val data = snapshot(entry)
                 if (data != null) {
                     bestPriority = p
-                    selected = entry.controller
+                    selected = entry
                     best = data
                 }
             }
@@ -171,8 +177,9 @@ internal class HomePlaybackObserver(context: Context, private val update: (HomeP
     /** Only a visible user's click/OK issues a command to the currently selected, supported session. */
     fun command(command: PlaybackCommand) {
         if (!running) return
-        val controller = selected ?: return
-        val data = snapshot(controller) ?: return
+        val entry = selected ?: return
+        val data = snapshot(entry) ?: return
+        val controller = entry.controller
         runCatching {
             val transport = controller.transportControls
             when (command) {
@@ -180,7 +187,7 @@ internal class HomePlaybackObserver(context: Context, private val update: (HomeP
                 PlaybackCommand.NEXT -> if (data.canNext) transport.skipToNext()
                 PlaybackCommand.TOGGLE -> if (data.canToggle) {
                     val direct = if (data.playing) PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY
-                    if ((controller.playbackState?.actions ?: 0L) and direct != 0L) {
+                    if ((entry.state?.actions ?: 0L) and direct != 0L) {
                         if (data.playing) transport.pause() else transport.play()
                     } else {
                         val time = SystemClock.uptimeMillis()

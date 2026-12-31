@@ -52,6 +52,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [overlay, playback]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -96,14 +100,16 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
           scripts/notification-fixture/build.sh "$RUNNER_TEMP/notification-fixture"
       - name: Run retained Home window smoke tests
+        if: matrix.scenario == 'overlay'
         run: ADB="$ANDROID_HOME/platform-tools/adb" FIXTURE="$RUNNER_TEMP/notification-fixture/fixture.apk" python3 scripts/f21_overlay_smoke.py smoke dist/FlipLauncher-v1.1.1-zhCN-test.apk
       - name: Run playback card smoke tests using synthetic media session
-        run: ADB="$ANDROID_HOME/platform-tools/adb" python3 scripts/f21_playback_smoke.py smoke/playback
+        if: matrix.scenario == 'playback'
+        run: ADB="$ANDROID_HOME/platform-tools/adb" FIXTURE="$RUNNER_TEMP/notification-fixture/fixture.apk" python3 scripts/f21_playback_smoke.py smoke dist/FlipLauncher-v1.1.1-zhCN-test.apk
       - name: Save smoke evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: FlipLauncher-overlay-smoke
+          name: FlipLauncher-${{ matrix.scenario }}-smoke
           path: |
             smoke/
             ${{ runner.temp }}/emulator.log

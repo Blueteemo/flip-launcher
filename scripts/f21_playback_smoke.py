@@ -53,13 +53,30 @@ def mode(which):
 
 serials=[l.split()[0] for l in adb("devices").decode().splitlines()[1:] if "\tdevice" in l]
 assert len(serials)==1 and serials[0].startswith("emulator-"),f"Refusing physical device: {serials}"
+shell("wm","size","480x640")
+shell("wm","density","208")
+shell("settings","put","secure","immersive_mode_confirmations","confirmed")
+shell("settings","put","global","policy_control","immersive.navigation=*")
+shell("input","keyevent","82")
+subprocess.run([ADB,"install","-r",sys.argv[2]],check=True)
+subprocess.run([ADB,"install","-r",os.environ["FIXTURE"]],check=True)
 shell("am","force-stop",PKG)
 shell("run-as",PKG,"mkdir","-p","shared_prefs")
 xml=b'<?xml version="1.0" encoding="utf-8"?><map><string name="hardware_key_profile">f21_pro</string></map>'
 adb("shell",f"run-as {PKG} sh -c 'cat > shared_prefs/flip_launcher_prefs.xml'",input=xml)
 shell("cmd","notification","allow_listener",LISTENER)
 shell("am","start","-n",MAIN);wait(2)
-assert find(dump("01-no-session"),"home_media_title") is None
+initial=dump("01-no-session")
+assert find(initial,"home_media_title") is None
+# Use an existing bundled wallpaper through the ordinary UI to exercise the same cached frost.
+a,b,c,d=bounds(node(initial,"softkey_center"))
+x,y=(a+c)//2,(b+d)//2
+shell("input","swipe",str(x),str(y),str(x),str(y),"800");wait()
+tap(node(dump("wallpaper-settings"),labels=("外观","Appearance")))
+tap(node(dump("wallpaper-appearance"),labels=("设置壁纸","Set Wallpaper")))
+tap(node(dump("wallpaper-picker"),"thumb"));wait(2)
+assert "selected-wallpaper-frost.bin" in shell("run-as",PKG,"ls","cache")
+key(4);key(4);wait()
 shell("am","start-foreground-service","-n",FIXTURE);wait(2)
 standard=dump("02-standard-playing")
 assert node(standard,"home_media_title").get("text")=="Smoke Track 1"
@@ -107,4 +124,6 @@ shell("cmd","notification","disallow_listener",LISTENER)
 shell("am","force-stop",PKG);shell("am","start","-n",MAIN);wait(2)
 assert find(dump("14-no-notification-access"),"home_media_title") is None
 shell("am","stop-service","-n",FIXTURE)
+(OUT/"logcat.txt").write_text(shell("logcat","-d"))
+assert "FATAL EXCEPTION" not in (OUT/"logcat.txt").read_text()
 (OUT/"result.txt").write_text("PASS: no session and no notification access hide the card; Standard by default, pause holds metadata; Home D-pad/up/OK/down, media previous/next, progress, settings four modes, drawer hide and return, and ended session. Synthetic session only; no audio played.\n")

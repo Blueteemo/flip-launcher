@@ -42,9 +42,13 @@ internal class HomePlaybackCard @JvmOverloads constructor(
     private var sizedArt: Bitmap? = null
     private val title = label(0xFFF8F9FC.toInt(), true).apply { id = R.id.home_media_title }
     private val artist = label(0xFFDADDE8.toInt()).apply { id = R.id.home_media_artist }
+    private val coverShape = GradientDrawable().apply { setColor(0x4C74717A) }
+    private var coverRadius = -1f
     private val cover = ImageView(context).apply {
         id = R.id.home_media_cover
         scaleType = ImageView.ScaleType.CENTER_CROP
+        background = coverShape
+        clipToOutline = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private val note = Glyph(context, Kind.NOTE)
@@ -62,6 +66,8 @@ internal class HomePlaybackCard @JvmOverloads constructor(
     private val rect = RectF()
     private val materialPath = Path()
     private var cachedMaterial: Drawable? = null
+    private var materialGradient: android.graphics.Shader? = null
+    private var gradientHeight = -1
     var onCommand: ((PlaybackCommand) -> Unit)? = null
     var onNavigateRail: (() -> Unit)? = null
     var onNavigateMenu: (() -> Unit)? = null
@@ -286,11 +292,12 @@ internal class HomePlaybackCard @JvmOverloads constructor(
             box(progress, 88f, 70f, 164f, 2.5f)
             box(toggle, 265f, 22f, 44f, 44f)
         }
-        cover.background = GradientDrawable().apply {
-            setColor(0x4C74717A)
-            cornerRadius = 9f * scale
+        val radius = 9f * scale
+        if (coverRadius != radius) {
+            coverRadius = radius
+            coverShape.cornerRadius = radius
+            cover.invalidateOutline()
         }
-        cover.clipToOutline = true
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -317,8 +324,12 @@ internal class HomePlaybackCard @JvmOverloads constructor(
             painter.color = 0xD22B282F.toInt()
             canvas.drawRoundRect(rect, radius, radius, painter)
         }
-        painter.shader = android.graphics.LinearGradient(0f, 0f, 0f, height.toFloat().coerceAtLeast(1f),
-            intArrayOf(0x0CFFFFFF, 0x00000000), null, android.graphics.Shader.TileMode.CLAMP)
+        if (gradientHeight != height) {
+            gradientHeight = height
+            materialGradient = android.graphics.LinearGradient(0f, 0f, 0f, height.toFloat().coerceAtLeast(1f),
+                intArrayOf(0x0CFFFFFF, 0x00000000), null, android.graphics.Shader.TileMode.CLAMP)
+        }
+        painter.shader = materialGradient
         canvas.drawRoundRect(rect, radius, radius, painter)
         painter.shader = null
         canvas.restoreToCount(save)
