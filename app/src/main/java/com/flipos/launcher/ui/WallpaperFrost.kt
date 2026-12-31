@@ -192,11 +192,23 @@ internal object WallpaperFrost {
             Backdrop(view, ready.bitmap, geometry, true, panel = true, panelScrim = panelScrim), material))
     }
 
+    /** Reuse the current owned thumbnail without a new blur or permission. */
+    fun cachedCardMaterial(view: View): Drawable? {
+        val ready = sharedBackdrop?.takeUnless { it.bitmap.isRecycled } ?: return null
+        val geometry = runCatching { screen(view.context) }.getOrNull() ?: return null
+        if (Build.VERSION.SDK_INT < 24) return null
+        val key = runCatching {
+            geometry.key(WallpaperManager.getInstance(view.context).getWallpaperId(WallpaperManager.FLAG_SYSTEM))
+        }.getOrNull() ?: return null
+        if (ready.key != key) return null
+        return Backdrop(view, ready.bitmap, geometry, false, panel = true, panelScrim = 0x98232229.toInt())
+    }
+
     /** Resumed-screen only. Reads a tiny owned cache off-thread and paints it
      * under the original material; a stale/missing ID retains the fallback.
      */
     class Controller(private val bar: View, private val drawer: Boolean, private val fullPanel: Boolean = false,
-                     private val panelScrim: Int? = null) {
+                     private val panelScrim: Int? = null, private val onMaterialChanged: (() -> Unit)? = null) {
         private val context = bar.context.applicationContext
         private var active = false
         private var registered = false
@@ -245,6 +257,7 @@ internal object WallpaperFrost {
             }
             if (fullPanel) bar.setBackgroundColor(Color.TRANSPARENT)
             else bar.setBackgroundResource(R.drawable.bg_f21_softkey_material)
+            onMaterialChanged?.invoke()
             Thread {
                 val bitmap = runCatching { readCache(context, geometry) }.getOrNull() ?: return@Thread
                 bar.post {
@@ -267,6 +280,7 @@ internal object WallpaperFrost {
             val material = ContextCompat.getDrawable(bar.context, R.drawable.bg_f21_softkey_material) ?: return
             bar.background = LayerDrawable(arrayOf(Backdrop(bar, bitmap, geometry, drawer), material))
             appliedKey = key
+            onMaterialChanged?.invoke()
         }
     }
 

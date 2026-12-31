@@ -37,8 +37,10 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.flipos.launcher.data.AppRepository
 import com.flipos.launcher.data.LauncherPrefs
+import com.flipos.launcher.data.HomePlaybackObserver
 import com.flipos.launcher.data.NotificationCounts
 import com.flipos.launcher.ui.HomeRailAdapter
+import com.flipos.launcher.ui.HomePlaybackCard
 import com.flipos.launcher.ui.DrawerMotion
 import com.flipos.launcher.ui.F21SoftKeyVisuals
 import com.flipos.launcher.ui.WallpaperFrost
@@ -76,6 +78,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var homeRoot: View
     private lateinit var panelHost: FrameLayout
     private lateinit var homeClockContent: View
+    private lateinit var homePlayback: HomePlaybackCard
+    private lateinit var playbackObserver: HomePlaybackObserver
     private lateinit var homeFooter: View
     private var embeddedLayout = false
     private var statusInsetLeft = 0
@@ -228,6 +232,14 @@ class MainActivity : AppCompatActivity() {
             homeRoot = findViewById(R.id.home_root)
         }
         homeClockContent = homeRoot.findViewById(R.id.home_clock_content)
+        homePlayback = homeRoot.findViewById(R.id.home_media_card)
+        playbackObserver = HomePlaybackObserver(this) { homePlayback.bind(it) }
+        homePlayback.onCommand = playbackObserver::command
+        homePlayback.onNavigateRail = {
+            rail.layoutManager?.findViewByPosition(0)?.requestFocus() ?: rail.requestFocus()
+        }
+        homePlayback.onNavigateMenu = { appMenuButton.requestFocus() }
+        homePlayback.onFocusLost = { if (panel == null) focusAppMenu() }
         homeFooter = homeRoot.findViewById(R.id.home_softkeys)
         homeDescendantFocus = (homeRoot as ViewGroup).descendantFocusability
 
@@ -285,6 +297,7 @@ class MainActivity : AppCompatActivity() {
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> true
+                    KeyEvent.KEYCODE_DPAD_UP -> homePlayback.requestControlsFocus()
                     else -> false
                 }
             }
@@ -342,14 +355,14 @@ class MainActivity : AppCompatActivity() {
         homeRoot.isFocusableInTouchMode = f21 && panel == null
         refreshHomeSoftKeyVisuals()
         if (F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile())) {
-            val controller = wallpaperFrost ?: WallpaperFrost.Controller(findViewById(R.id.home_softkeys), false)
+            val controller = wallpaperFrost ?: WallpaperFrost.Controller(findViewById(R.id.home_softkeys), false, onMaterialChanged = { homePlayback.refreshMaterial() })
                 .also { wallpaperFrost = it }
             controller.start()
         } else {
             wallpaperFrost?.stop()
             wallpaperFrost = null
         }
-        if (panel == null) focusAppMenu()
+        if (panel == null) { focusAppMenu(); resumePlayback() }
         NotificationCounts.addListener(notifListener)
         updateNotifSummary()
         val packages = NotificationCounts.packagesWithNotifications
@@ -375,6 +388,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         homeResumed = false
+        pausePlayback()
         pausePanel()
         homeRoot.removeCallbacks(afterHomeFirstFrame)
         pendingF21HomeKey = null
@@ -409,7 +423,26 @@ class MainActivity : AppCompatActivity() {
         resetF21MenuPress()
         resetF21DigitPress()
         loader.cancel()
+        pausePlayback()
         super.onDestroy()
+    }
+
+    // ----------------------------------------------------------- Home media
+    private fun resumePlayback() {
+        if (!homeResumed || panel != null) return
+        val mode = prefs.getPlaybackCard()
+        homePlayback.setMode(mode)
+        if (mode == LauncherPrefs.PlaybackCard.OFF) {
+            pausePlayback()
+            return
+        }
+        homePlayback.start()
+        playbackObserver.start()
+    }
+
+    private fun pausePlayback() {
+        if (::playbackObserver.isInitialized) playbackObserver.stop()
+        if (::homePlayback.isInitialized) homePlayback.stop()
     }
 
     // ----------------------------------------------------------- Data / clock
@@ -874,7 +907,7 @@ class MainActivity : AppCompatActivity() {
     private fun animateHomeParts(show: Boolean, animated: Boolean = prefs.isAnimationsEnabled()) {
         val alpha = if (show) 1f else 0f
         val duration = if (show) DrawerMotion.EXIT_MS else DrawerMotion.DURATION_MS
-        listOf(rail, homeClockContent).forEach { part ->
+        listOf(rail, homeClockContent, homePlayback).forEach { part ->
             part.animate().cancel()
             if (animated) part.animate().alpha(alpha).setDuration(duration)
                 .setInterpolator(DecelerateInterpolator(1.5f)).start()
@@ -902,6 +935,7 @@ class MainActivity : AppCompatActivity() {
         }
         panel = screen
         panelKind = kind
+        pausePlayback()
         // Keep the desktop measured, but prevent focus/touch/accessibility
         // leakage through the transparent foreground page.
         homeRoot.clearFocus()
@@ -976,6 +1010,7 @@ class MainActivity : AppCompatActivity() {
             refreshRightKeyLabel()
         }
         focusAppMenu()
+        resumePlayback()
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Isolated emulator playback-card test, using only the disposable synthetic session."""
+import os, pathlib, re, subprocess, sys, time, xml.etree.ElementTree as ET
+ADB=os.environ.get("ADB","adb")
+PKG="com.flipos.launcher.zhcn.test"
+MAIN=PKG+"/com.flipos.launcher.activities.MainActivity"
+LISTENER=PKG+"/com.flipos.launcher.service.NotificationCountService"
+FIXTURE="com.flipos.launcher.smoke.fixture/.MediaFixtureService"
+OUT=pathlib.Path(sys.argv[1]); OUT.mkdir(parents=True,exist_ok=True)
+
+def adb(*a,**kw): return subprocess.check_output([ADB,*a],**kw)
+def shell(*a): return adb("shell",*a).decode(errors="replace")
+def wait(s=1): time.sleep(s)
+def dump(name):
+    shell("uiautomator","dump","/sdcard/media-smoke.xml")
+    xml=adb("exec-out","cat","/sdcard/media-smoke.xml")
+    (OUT/(name+".xml")).write_bytes(xml)
+    (OUT/(name+".png")).write_bytes(adb("exec-out","screencap","-p"))
+    return ET.fromstring(xml)
+def find(root,rid=None,labels=()):
+    for n in root.iter("node"):
+        if rid and n.get("resource-id","").endswith("/"+rid): return n
+        if labels and (n.get("text") in labels or n.get("content-desc") in labels): return n
+    return None
+def node(root,rid=None,labels=()):
+    n=find(root,rid,labels)
+    assert n is not None, f"Missing {rid or labels}"
+    return n
+def bounds(n): return tuple(map(int,re.findall(r"\d+",n.get("bounds",""))))
+def tap(n):
+    a,b,c,d=bounds(n); shell("input","tap",str((a+c)//2),str((b+d)//2));wait()
+def key(code): shell("input","keyevent",str(code));wait(.5)
+def mode(which):
+    home=dump("choose-"+which+"-home")
+    a,b,c,d=bounds(node(home,"softkey_center"))
+    x,y=(a+c)//2,(b+d)//2
+    shell("input","swipe",str(x),str(y),str(x),str(y),"800");wait()
+    tap(node(dump("choose-"+which+"-settings"),labels=("外观","Appearance")))
+    appearance=dump("choose-"+which+"-appearance")
+    row=find(appearance,labels=("播放卡片","Music card"))
+    for i in range(4):
+        if row is not None: break
+        shell("input","swipe","230","510","230","160","450");wait()
+        appearance=dump(f"choose-{which}-scroll-{i}")
+        row=find(appearance,labels=("播放卡片","Music card"))
+    assert row is not None,"Playback card row unavailable"
+    tap(row)
+    option=dump("choose-"+which+"-dialog")
+    tap(node(option,labels={"off":("关闭","Off"),"compact":("简约","Compact"),"full":("完整","Full"),"standard":("标准","Standard")}[which]))
+    key(4);key(4);wait()
+    assert "MainActivity" in shell("dumpsys","activity","activities")
+    return dump("mode-"+which)
+
+serials=[l.split()[0] for l in adb("devices").decode().splitlines()[1:] if "\tdevice" in l]
+assert len(serials)==1 and serials[0].startswith("emulator-"),f"Refusing physical device: {serials}"
+shell("am","force-stop",PKG)
+shell("run-as",PKG,"mkdir","-p","shared_prefs")
+xml=b'<?xml version="1.0" encoding="utf-8"?><map><string name="hardware_key_profile">f21_pro</string></map>'
+adb("shell",f"run-as {PKG} sh -c 'cat > shared_prefs/flip_launcher_prefs.xml'",input=xml)
+shell("cmd","notification","allow_listener",LISTENER)
+shell("am","start","-n",MAIN);wait(2)
+assert find(dump("01-no-session"),"home_media_title") is None
+shell("am","start-foreground-service","-n",FIXTURE);wait(2)
+standard=dump("02-standard-playing")
+assert node(standard,"home_media_title").get("text")=="Smoke Track 1"
+assert node(standard,"home_media_artist").get("text")=="Fixture Artist"
+assert find(standard,"home_media_previous") is None
+assert node(standard,"home_media_toggle").get("content-desc") in ("Pause","暂停")
+tap(node(standard,"home_media_toggle"))
+paused=dump("03-standard-paused")
+assert node(paused,"home_media_toggle").get("content-desc") in ("Play","播放")
+# Existing focus parking: blank touch then Down returns to menu; Up opens the media target.
+shell("input","tap","300","525");wait(.3);key(20);key(19)
+focused=dump("04-focused-toggle")
+assert node(focused,"home_media_toggle").get("focused")=="true"
+key(23)
+assert node(dump("05-resumed-via-ok"),"home_media_toggle").get("content-desc") in ("Pause","暂停")
+key(20)
+assert node(dump("06-menu-focus"),"softkey_center").get("focused")=="true"
+full=mode("full")
+node(full,"home_media_previous"); node(full,"home_media_next")
+before=node(full,"home_media_elapsed").get("text")
+wait(2)
+assert node(dump("07-full-progress"),"home_media_elapsed").get("text")!=before
+tap(node(full,"home_media_next"))
+assert node(dump("08-next"),"home_media_title").get("text")=="Smoke Track 2"
+tap(node(dump("08-next-current"),"home_media_previous"))
+assert node(dump("09-prev"),"home_media_title").get("text")=="Smoke Track 1"
+tap(node(dump("09-home"),"softkey_center"))
+assert find(dump("10-drawer-hides-media"),"home_media_title") is None
+key(4)
+assert node(dump("11-return-home"),"home_media_title").get("text")=="Smoke Track 1"
+compact=mode("compact")
+assert node(compact,"home_media_title").get("text")=="Smoke Track 1"
+assert find(compact,"home_media_previous") is None
+assert find(compact,"home_media_duration") is None
+off=mode("off")
+assert find(off,"home_media_title") is None
+assert "F21 smoke audio session" in shell("dumpsys","media_session")
+standard=mode("standard")
+assert node(standard,"home_media_title").get("text")=="Smoke Track 1"
+shell("am","stop-service","-n",FIXTURE);wait(2)
+assert find(dump("12-session-ended"),"home_media_title") is None
+shell("am","start-foreground-service","-n",FIXTURE);wait(2)
+node(dump("13-restarted"),"home_media_title")
+shell("cmd","notification","disallow_listener",LISTENER)
+shell("am","force-stop",PKG);shell("am","start","-n",MAIN);wait(2)
+assert find(dump("14-no-notification-access"),"home_media_title") is None
+shell("am","stop-service","-n",FIXTURE)
+(OUT/"result.txt").write_text("PASS: no session and no notification access hide the card; Standard by default, pause holds metadata; Home D-pad/up/OK/down, media previous/next, progress, settings four modes, drawer hide and return, and ended session. Synthetic session only; no audio played.\n")

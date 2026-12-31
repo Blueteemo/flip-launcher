@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.flipos.launcher.smoke.fixture">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="30"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <application android:label="Disposable notification fixture">
+        <service android:name=".MediaFixtureService" android:exported="true"/>
         <receiver android:name=".FixtureReceiver" android:exported="true"/>
     </application>
 </manifest>

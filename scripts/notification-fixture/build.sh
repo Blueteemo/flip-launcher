@@ -5,7 +5,7 @@ out="$1"
 mkdir -p "$out/classes" "$out/dex"
 bt="$ANDROID_HOME/build-tools/36.0.0"
 jar="$ANDROID_HOME/platforms/android-36/android.jar"
-javac --release 8 -cp "$jar" -d "$out/classes" "$dir/FixtureReceiver.java"
+javac --release 8 -cp "$jar" -d "$out/classes" "$dir/"*.java
 "$bt/d8" --min-api 26 --lib "$jar" --output "$out/dex" $(find "$out/classes" -name '*.class')
 "$bt/aapt2" link -I "$jar" --manifest "$dir/AndroidManifest.xml" -o "$out/fixture-unsigned.apk"
 (cd "$out/dex" && zip -q ../fixture-unsigned.apk classes.dex)

@@ -236,4 +236,15 @@
     <string name="notices_nothing_to_clear">No notice to clear</string>
     <string name="notices_clear_changed">Notice changed or is unavailable</string>
     <string name="notices_hidden_here">%1$d ongoing notice(s) hidden here</string>
+    <string name="sec_home_playback">Home playback</string>
+    <string name="settings_playback_card">Music card</string>
+    <string name="playback_card_off">Off</string>
+    <string name="playback_card_compact">Compact</string>
+    <string name="playback_card_standard">Standard</string>
+    <string name="playback_card_full">Full</string>
+    <string name="playback_card_play">Play</string>
+    <string name="playback_card_pause">Pause</string>
+    <string name="playback_card_previous">Previous track</string>
+    <string name="playback_card_next">Next track</string>
+    <string name="playback_card_unknown_artist">Unknown artist</string>
 </resources>

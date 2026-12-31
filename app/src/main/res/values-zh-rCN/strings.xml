@@ -236,4 +236,15 @@
     <string name="notices_nothing_to_clear">没有可清除的通知</string>
     <string name="notices_clear_changed">通知已变化，请重试</string>
     <string name="notices_hidden_here">已在此隐藏 %1$d 条常驻通知</string>
+    <string name="sec_home_playback">桌面播放</string>
+    <string name="settings_playback_card">播放卡片</string>
+    <string name="playback_card_off">关闭</string>
+    <string name="playback_card_compact">简约</string>
+    <string name="playback_card_standard">标准</string>
+    <string name="playback_card_full">完整</string>
+    <string name="playback_card_play">播放</string>
+    <string name="playback_card_pause">暂停</string>
+    <string name="playback_card_previous">上一首</string>
+    <string name="playback_card_next">下一首</string>
+    <string name="playback_card_unknown_artist">未知艺术家</string>
 </resources>

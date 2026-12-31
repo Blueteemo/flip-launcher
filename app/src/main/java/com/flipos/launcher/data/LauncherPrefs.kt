@@ -221,6 +221,21 @@ class LauncherPrefs(context: Context) {
         AppRepository.invalidateIconCaches()
     }
 
+    // ----------------------------------------------------------- Home playback
+    enum class PlaybackCard(val key: String, val labelRes: Int) {
+        OFF("off", R.string.playback_card_off),
+        COMPACT("compact", R.string.playback_card_compact),
+        STANDARD("standard", R.string.playback_card_standard),
+        FULL("full", R.string.playback_card_full);
+
+        companion object {
+            fun fromKey(key: String?) = entries.firstOrNull { it.key == key } ?: STANDARD
+        }
+    }
+
+    fun getPlaybackCard(): PlaybackCard = PlaybackCard.fromKey(prefs.getString(KEY_PLAYBACK_CARD, null))
+    fun setPlaybackCard(mode: PlaybackCard) = prefs.edit().putString(KEY_PLAYBACK_CARD, mode.key).apply()
+
     // ------------------------------------------------------------- Animations
 
     /**
@@ -300,5 +315,6 @@ class LauncherPrefs(context: Context) {
         private const val KEY_LEGACY_ICON_BG = "legacy_icon_background"
         private const val KEY_WRAP_DISABLED = "wrap_disabled_apps"
         private const val KEY_ANIMATIONS = "animations_enabled"
+        private const val KEY_PLAYBACK_CARD = "home_playback_card"
     }
 }

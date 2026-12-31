@@ -1,0 +1,11 @@
+<resources>
+    <item name="home_media_title" type="id"/>
+    <item name="home_media_artist" type="id"/>
+    <item name="home_media_cover" type="id"/>
+    <item name="home_media_progress" type="id"/>
+    <item name="home_media_elapsed" type="id"/>
+    <item name="home_media_duration" type="id"/>
+    <item name="home_media_toggle" type="id"/>
+    <item name="home_media_previous" type="id"/>
+    <item name="home_media_next" type="id"/>
+</resources>

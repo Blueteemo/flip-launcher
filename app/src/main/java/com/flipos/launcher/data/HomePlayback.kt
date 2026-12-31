@@ -1,0 +1,194 @@
+package com.flipos.launcher.data
+
+import android.content.ComponentName
+import android.content.Context
+import android.graphics.Bitmap
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSession
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.KeyEvent
+import com.flipos.launcher.service.NotificationCountService
+
+/** A transient view of an active local Android media session. Never fetches music/art or stores metadata. */
+internal data class HomePlayback(
+    val title: String, val artist: String, val art: Bitmap?,
+    val playing: Boolean, val positionMs: Long, val durationMs: Long,
+    val updatedAtMs: Long, val speed: Float,
+    val canToggle: Boolean, val canPrevious: Boolean, val canNext: Boolean,
+) {
+    fun currentPosition(now: Long = SystemClock.elapsedRealtime()): Long =
+        PlaybackProgress.position(positionMs, durationMs, updatedAtMs, speed, playing, now)
+}
+
+/** Pure elapsed-time interpolation; a player that reports no position/duration stays indeterminate. */
+internal object PlaybackProgress {
+    fun position(position: Long, duration: Long, updatedAt: Long, speed: Float, playing: Boolean, now: Long): Long {
+        if (position < 0) return -1
+        val elapsed = if (playing && updatedAt > 0 && speed.isFinite()) (now - updatedAt).coerceAtLeast(0) else 0
+        val next = (position + elapsed * speed.toDouble()).coerceAtLeast(0.0).toLong()
+        return if (duration > 0) next.coerceAtMost(duration) else next
+    }
+
+    /** Prefer an actually playing session over one merely left paused by another app. */
+    fun priority(playing: Boolean, paused: Boolean, changing: Boolean): Int =
+        if (playing) 3 else if (changing) 2 else if (paused) 1 else 0
+}
+
+internal enum class PlaybackCommand { TOGGLE, PREVIOUS, NEXT }
+
+/**
+ * Uses the user's existing notification-listener access, never a new privileged permission.
+ * Register only during visible Home. Release callbacks and controller references when hidden.
+ */
+internal class HomePlaybackObserver(context: Context, private val update: (HomePlayback?) -> Unit) {
+    private val app = context.applicationContext
+    private val manager = app.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+    private val listenerComponent = ComponentName(app, NotificationCountService::class.java)
+    private val handler = Handler(Looper.getMainLooper())
+    private data class Entry(val controller: MediaController, val callback: MediaController.Callback)
+    private val entries = LinkedHashMap<MediaSession.Token, Entry>()
+    private var selected: MediaController? = null
+    private var running = false
+    private val listener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+        if (running) setControllers(controllers.orEmpty())
+    }
+
+    fun start() {
+        if (running) return
+        running = true
+        try {
+            manager.addOnActiveSessionsChangedListener(listener, listenerComponent, handler)
+            refresh()
+        } catch (_: SecurityException) {
+            // No notification access; do not prompt or show a fake player.
+            stop()
+            update(null)
+        }
+    }
+
+    fun stop() {
+        if (!running) return
+        running = false
+        runCatching { manager.removeOnActiveSessionsChangedListener(listener) }
+        entries.values.forEach { runCatching { it.controller.unregisterCallback(it.callback) } }
+        entries.clear()
+        selected = null
+    }
+
+    private fun refresh() {
+        if (!running) return
+        try { setControllers(manager.getActiveSessions(listenerComponent)) }
+        catch (_: SecurityException) { stop(); update(null) }
+    }
+
+    private fun setControllers(controllers: List<MediaController>) {
+        val tokens = controllers.map { it.sessionToken }.toSet()
+        val obsolete = entries.keys.filterNot { it in tokens }
+        obsolete.forEach { token ->
+            entries.remove(token)?.let { runCatching { it.controller.unregisterCallback(it.callback) } }
+        }
+        val reordered = LinkedHashMap<MediaSession.Token, Entry>()
+        controllers.forEach { controller ->
+            val token = controller.sessionToken
+            val entry = entries[token] ?: run {
+                val callback = object : MediaController.Callback() {
+                    override fun onMetadataChanged(metadata: MediaMetadata?) { if (running) publish() }
+                    override fun onPlaybackStateChanged(state: PlaybackState?) { if (running) publish() }
+                    override fun onSessionDestroyed() {
+                        if (running) {
+                            entries.remove(token)?.let { runCatching { it.controller.unregisterCallback(it.callback) } }
+                            publish()
+                        }
+                    }
+                }
+                val added = runCatching { controller.registerCallback(callback, handler) }.isSuccess
+                if (!added) return@forEach
+                Entry(controller, callback)
+            }
+            reordered[token] = entry
+        }
+        entries.clear()
+        entries.putAll(reordered)
+        publish()
+    }
+
+    private fun priority(state: Int) = PlaybackProgress.priority(
+        state == PlaybackState.STATE_PLAYING, state == PlaybackState.STATE_PAUSED,
+        state == PlaybackState.STATE_BUFFERING || state == PlaybackState.STATE_CONNECTING ||
+            state == PlaybackState.STATE_FAST_FORWARDING || state == PlaybackState.STATE_REWINDING ||
+            state == PlaybackState.STATE_SKIPPING_TO_NEXT || state == PlaybackState.STATE_SKIPPING_TO_PREVIOUS ||
+            state == PlaybackState.STATE_SKIPPING_TO_QUEUE_ITEM,
+    )
+
+    private fun snapshot(controller: MediaController): HomePlayback? = runCatching {
+        val state = controller.playbackState ?: return null
+        if (priority(state.state) == 0) return null
+        val metadata = controller.metadata ?: return null
+        val title = metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+            ?.takeIf { it.isNotBlank() } ?: metadata.getString(MediaMetadata.METADATA_KEY_TITLE)
+        if (title.isNullOrBlank()) return null
+        val artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }
+            ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)?.takeIf { it.isNotBlank() }
+            ?: metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty()
+        val cover = metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        val playing = state.state == PlaybackState.STATE_PLAYING
+        val wantsPause = playing || state.state == PlaybackState.STATE_BUFFERING
+        val action = if (wantsPause) PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY
+        HomePlayback(title, artist, cover, wantsPause, state.position,
+            metadata.getLong(MediaMetadata.METADATA_KEY_DURATION), state.lastPositionUpdateTime,
+            if (playing) state.playbackSpeed else 0f,
+            state.actions and (action or PlaybackState.ACTION_PLAY_PAUSE) != 0L,
+            state.actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
+            state.actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L)
+    }.getOrNull()
+
+    private fun publish() {
+        if (!running) return
+        var bestPriority = 0
+        var best: HomePlayback? = null
+        selected = null
+        entries.values.forEach { entry ->
+            val p = runCatching { priority(entry.controller.playbackState?.state ?: PlaybackState.STATE_NONE) }.getOrDefault(0)
+            if (p > bestPriority) {
+                val data = snapshot(entry.controller)
+                if (data != null) {
+                    bestPriority = p
+                    selected = entry.controller
+                    best = data
+                }
+            }
+        }
+        update(best)
+    }
+
+    /** Only a visible user's click/OK issues a command to the currently selected, supported session. */
+    fun command(command: PlaybackCommand) {
+        if (!running) return
+        val controller = selected ?: return
+        val data = snapshot(controller) ?: return
+        runCatching {
+            val transport = controller.transportControls
+            when (command) {
+                PlaybackCommand.PREVIOUS -> if (data.canPrevious) transport.skipToPrevious()
+                PlaybackCommand.NEXT -> if (data.canNext) transport.skipToNext()
+                PlaybackCommand.TOGGLE -> if (data.canToggle) {
+                    val direct = if (data.playing) PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY
+                    if ((controller.playbackState?.actions ?: 0L) and direct != 0L) {
+                        if (data.playing) transport.pause() else transport.play()
+                    } else {
+                        val time = SystemClock.uptimeMillis()
+                        controller.dispatchMediaButtonEvent(KeyEvent(time, time, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 0))
+                        controller.dispatchMediaButtonEvent(KeyEvent(time, time, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 0))
+                    }
+                }
+            }
+        }
+    }
+}

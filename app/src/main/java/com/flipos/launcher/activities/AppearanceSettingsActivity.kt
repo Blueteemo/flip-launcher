@@ -29,6 +29,7 @@ class AppearanceSettingsActivity : BaseListActivity() {
         actions[ID_SHAPE] = { chooseIconShape() }
         actions[ID_PACK] = { startActivity(Intent(this, IconPackActivity::class.java)) }
         actions[ID_SIZE] = { chooseIconSize() }
+        actions[ID_PLAYBACK_CARD] = { choosePlaybackCard() }
         actions[ID_BACKGROUND] = {
             prefs.setLegacyIconBackgroundEnabled(!prefs.isLegacyIconBackgroundEnabled())
             refreshRows()
@@ -110,6 +111,13 @@ class AppearanceSettingsActivity : BaseListActivity() {
                     title = getString(R.string.settings_icon_background),
                     toggle = prefs.isLegacyIconBackgroundEnabled(),
                 ),
+                Row.section(getString(R.string.sec_home_playback)),
+                Row(
+                    id = ID_PLAYBACK_CARD,
+                    title = getString(R.string.settings_playback_card),
+                    trailing = getString(prefs.getPlaybackCard().labelRes),
+                    chevron = true,
+                ),
                 Row.section(getString(R.string.sec_motion)),
                 Row(
                     id = ID_ANIMATIONS,
@@ -123,6 +131,19 @@ class AppearanceSettingsActivity : BaseListActivity() {
 
     private fun dispatch(position: Int) {
         adapter.rowAt(position)?.id?.let { actions[it]?.invoke() }
+    }
+
+    private fun choosePlaybackCard() {
+        val modes = LauncherPrefs.PlaybackCard.entries
+        AlertDialog.Builder(this)
+            .setTitle(R.string.settings_playback_card)
+            .setSingleChoiceItems(modes.map { getString(it.labelRes) }.toTypedArray(),
+                modes.indexOf(prefs.getPlaybackCard())) { dialog, which ->
+                prefs.setPlaybackCard(modes[which])
+                refreshRows()
+                dialog.dismiss()
+            }
+            .show()
     }
 
     private fun chooseIconSize() {
@@ -191,5 +212,6 @@ class AppearanceSettingsActivity : BaseListActivity() {
         private const val ID_SIZE = "size"
         private const val ID_BACKGROUND = "background"
         private const val ID_ANIMATIONS = "animations"
+        private const val ID_PLAYBACK_CARD = "playback_card"
     }
 }

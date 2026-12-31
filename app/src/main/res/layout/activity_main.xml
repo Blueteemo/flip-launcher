@@ -206,6 +206,35 @@
         </LinearLayout>
     </LinearLayout>
 
+    <!-- The minimal card occupies only the right Home column; gone with no media. -->
+    <androidx.constraintlayout.widget.Guideline
+        android:id="@+id/home_media_guideline"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        app:layout_constraintGuide_percent="0.46" />
+
+    <androidx.constraintlayout.widget.Barrier
+        android:id="@+id/home_media_top"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        app:barrierDirection="bottom"
+        app:barrierMargin="8dp"
+        app:constraint_referenced_ids="home_media_guideline,home_clock_content" />
+
+    <com.flipos.launcher.ui.HomePlaybackCard
+        android:id="@+id/home_media_card"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="19dp"
+        android:layout_marginEnd="15dp"
+        android:visibility="gone"
+        app:layout_constraintWidth_max="300dp"
+        app:layout_constraintHorizontal_bias="1"
+        app:layout_constraintStart_toEndOf="@id/shortcuts_rail"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/home_media_top" />
+
     <!-- Soft keys over the wallpaper: Notices | apps | Contacts -->
     <LinearLayout
         android:id="@+id/home_softkeys"
