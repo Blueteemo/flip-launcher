@@ -44,6 +44,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnPreDraw
+import com.flipos.launcher.ui.F21SoftKeyVisuals
 import com.flipos.launcher.R
 import com.flipos.launcher.data.LauncherPrefs
 import com.flipos.launcher.ui.DrawerMotion
@@ -101,8 +102,8 @@ internal class ControlCenterScreen(
     private var frostLayer: View? = null
 
     override fun applyInsets(left: Int, top: Int, right: Int) {
-        // The static frost layer covers the whole window, including status
-        // area; only actual controls are inset, never the background layer.
+        // The animated frost reaches the status area but ends at the shared
+        // stationary Home footer. Only actual controls receive side insets.
         root.setPadding(left, top, right, 0)
     }
 
@@ -211,7 +212,12 @@ internal class ControlCenterScreen(
                     alpha = if (prefs.isAnimationsEnabled() && savedInstanceState == null) 0f else 1f
                 }
                 frostLayer = layer
-                addView(layer, FrameLayout.LayoutParams(-1, -1))
+                // The retained Home bar has this exact same F21 height.
+                // Lay out the backdrop only above it, rather than fading a
+                // second layer over its already-cached wallpaper material.
+                addView(layer, FrameLayout.LayoutParams(-1, -1).apply {
+                    bottomMargin = F21SoftKeyVisuals.heightPx(layer, true)
+                })
                 addView(root, FrameLayout.LayoutParams(-1, -1))
             }
         } else ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
@@ -277,13 +283,17 @@ internal class ControlCenterScreen(
         }
         footer = SoftKeyBar(this).apply {
             setWallpaperBacked()
+            if (embedded != null) setRetainedHomeMaterial()
             // The common bar automatically swaps back/options for the F21.
             setLabels(getString(R.string.softkey_back), null, getString(R.string.softkey_options))
             setCenterPlainLabel(null)
             setOnLeftBackClick { close() }
             setOnRightClick { showOptions() }
         }
-        root.addView(footer, LinearLayout.LayoutParams(-1, -2))
+        // Both bars share the same fixed F21 extent, including when there
+        // is no cached bitmap and when animations are disabled.
+        root.addView(footer, LinearLayout.LayoutParams(-1,
+            if (embedded != null) F21SoftKeyVisuals.heightPx(footer, true) else -2))
         setTile(3, R.string.cc_settings)
         setTile(5, R.string.cc_open)
         root.post { focusViews[0].requestFocus() }

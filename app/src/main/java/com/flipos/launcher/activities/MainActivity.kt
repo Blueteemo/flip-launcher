@@ -80,7 +80,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var homeClockContent: View
     private lateinit var homePlayback: HomePlaybackCard
     private lateinit var playbackObserver: HomePlaybackObserver
-    private lateinit var homeFooter: View
+    private lateinit var homeFooter: ViewGroup
+    private var retainedFooterLabels: List<Pair<View, Int>>? = null
     private var embeddedLayout = false
     private var statusInsetLeft = 0
     private var statusInsetTop = 0
@@ -949,7 +950,14 @@ class MainActivity : AppCompatActivity() {
         (homeRoot as ViewGroup).descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         homeRoot.isFocusable = false
         homeRoot.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        homeFooter.visibility = View.INVISIBLE
+        if (kind == PANEL_CONTROL) {
+            // Keep the exact Home material visible throughout the panel transition.
+            // Only the three old hit targets/labels disappear; accessibility and
+            // focus are already blocked on the Home subtree above.
+            retainedFooterLabels = (0 until homeFooter.childCount).map { index ->
+                homeFooter.getChildAt(index).let { it to it.visibility }
+            }.also { labels -> labels.forEach { (label, _) -> label.visibility = View.INVISIBLE } }
+        } else homeFooter.visibility = View.INVISIBLE
         try {
             val root = screen.create(saved)
             screen.applyInsets(statusInsetLeft, statusInsetTop, statusInsetRight)
@@ -1005,6 +1013,8 @@ class MainActivity : AppCompatActivity() {
         window.setBackgroundDrawableResource(R.drawable.bg_home_scrim)
         animateHomeParts(true, false)
         homeFooter.visibility = View.VISIBLE
+        retainedFooterLabels?.forEach { (label, visibility) -> label.visibility = visibility }
+        retainedFooterLabels = null
         (homeRoot as ViewGroup).descendantFocusability = homeDescendantFocus
         homeRoot.isFocusable = true
         homeRoot.isFocusableInTouchMode = true

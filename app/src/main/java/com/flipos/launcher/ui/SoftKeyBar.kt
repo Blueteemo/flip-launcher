@@ -45,6 +45,7 @@ class SoftKeyBar @JvmOverloads constructor(
     private var originalRightAction: (() -> Unit)? = null
     private var wallpaperBacked = false
     private var quietSettingsMaterial = false
+    private var retainedHomeMaterial = false
     private var centerPlain = false
     private var hideF21CenterLabel = false
     private var centerActionDescription: String? = null
@@ -117,6 +118,13 @@ class SoftKeyBar @JvmOverloads constructor(
         refreshKeyProfile()
     }
 
+    /** Embedded Control Center uses the stationary Home material beneath it. */
+    internal fun setRetainedHomeMaterial() {
+        retainedHomeMaterial = true
+        appliedF21Visuals = null
+        refreshKeyProfile()
+    }
+
     /** The settings page has only a right Back action in F21 mode.
      * Keep its full hit region and label while reducing the material weight. */
     internal fun setQuietSettingsMaterial() {
@@ -185,7 +193,9 @@ class SoftKeyBar @JvmOverloads constructor(
         if (appliedF21Visuals == f21) return
         appliedF21Visuals = f21
         minimumHeight = F21SoftKeyVisuals.heightPx(this, f21)
-        if (f21) {
+        if (retainedHomeMaterial) {
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        } else if (f21) {
             setBackgroundResource(when {
                 quietSettingsMaterial -> R.drawable.bg_f21_softkey_material_quiet
                 wallpaperBacked -> R.drawable.bg_f21_softkey_material

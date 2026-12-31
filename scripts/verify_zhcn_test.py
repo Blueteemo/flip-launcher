@@ -129,7 +129,11 @@ def check_source():
             and "root.addView(footer" in control
             and "animateFrost(0f, DrawerMotion.EXIT_MS)" in control
             and "WallpaperFrost.Controller(frostLayer ?: root" in control
-            and "addView(layer, FrameLayout.LayoutParams(-1, -1))" in control
+            and "addView(layer, FrameLayout.LayoutParams(-1, -1).apply" in control
+            and "bottomMargin = F21SoftKeyVisuals.heightPx(layer, true)" in control
+            and "setRetainedHomeMaterial()" in control
+            and "retainedFooterLabels?.forEach" in main
+            and "if (kind == PANEL_CONTROL)" in main
             and "if (embedded != null) item.isFocusableInTouchMode = true" in drawer
             and "requestItemFocus(view)" in drawer
             and "AppDrawerActivity::class.java" in main

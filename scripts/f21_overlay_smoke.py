@@ -48,6 +48,62 @@ def tap(item):
 def wait_panel():
     time.sleep(.8)
 
+def footer_motion(home, tag):
+    """Record the real Quick interaction, compare blank footer pixels
+    across decoded frames, and require both opening and closing content motion."""
+    quick=node(home,label="Quick")
+    x1,y1,x2,y2=map(int,re.findall(r"\d+",quick.get("bounds","")))
+    # Both Home and panel share the same footer geometry. Sample only
+    # the bottom of the bar and avoid its central focus underline.
+    width,height=480,640
+    # Captured screenrecord may omit unchanged frames; record the genuine
+    # transition and use decoded raw RGB rather than screenshot-by-screenshot
+    # PNG polling that may miss a short material pulse.
+    remote="/sdcard/flip-footer-"+tag+".mp4"
+    shell("rm","-f",remote)
+    video=subprocess.Popen([ADB,"shell","screenrecord","--size","480x640","--bit-rate","10000000","--time-limit","3",remote],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+    try:
+        time.sleep(.7)
+        tap(quick)
+        time.sleep(.55)
+        shell("input","keyevent","4")
+        stdout,stderr=video.communicate(timeout=8)
+        assert video.returncode==0,(stdout,stderr)
+    finally:
+        if video.poll() is None: video.kill();video.wait()
+    destination=OUT/("footer-"+tag+".mp4")
+    adb("pull",remote,str(destination))
+    shell("rm","-f",remote)
+    raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(destination),"-map","0:v:0","-f","rawvideo","-pix_fmt","rgb24","-vsync","0","-"])
+    stride=width*height*3
+    count=len(raw)//stride
+    assert count>=6 and len(raw)%stride==0,(tag,count)
+    # The y coordinate comes from the actual footer labels, rather than
+    # assuming the Android navigation inset / bottom of the display.
+    rects=[(105,y2-8,175,y2-3),(305,y2-8,375,y2-3)]
+    def sample(frame):
+        return b"".join(raw[frame*stride+(y*width+x0)*3:frame*stride+(y*width+x2)*3]
+          for x0,y0,x2,y3 in rects for y in range(y0,y3))
+    def content(frame):
+        # Central tile area changes visibly; never confuse a static recording
+        # with a successful transition capture.
+        return b"".join(raw[frame*stride+(y*width+100)*3:frame*stride+(y*width+380)*3]
+          for y in range(105,440,8))
+    def mae(a,b): return sum(abs(x-y) for x,y in zip(a,b))/len(a)
+    baseline=sample(0)
+    values=[mae(baseline,sample(i)) for i in range(count)]
+    content_diff=[mae(content(0),content(i)) for i in range(count)]
+    (OUT/("footer-"+tag+".txt")).write_text(
+        f"frames={count}, footer y={y1}..{y2}, max footer mean RGB delta={max(values):.3f}, "
+        f"max content mean RGB delta={max(content_diff):.3f}\n"+
+        "\n".join(f"{i}: footer {a:.3f}, content {b:.3f}" for i,(a,b) in enumerate(zip(values,content_diff)))+"\n")
+    assert max(content_diff)>8,(tag,max(content_diff))
+    assert content_diff[-1]<5,(tag,content_diff[-1])
+    assert max(values)<3.0,(tag,max(values))
+    final=dump("footer-"+tag+"-home")
+    node(final,label="Quick")
+    return final
+
 isolated = False
 try:
     serials = [l.split()[0] for l in adb("devices").decode().splitlines()[1:] if "\tdevice" in l]
@@ -71,6 +127,9 @@ try:
     assert PKG in main and "MainActivity" in main, main
     home = dump("01-home")
     node(home,label="Quick")
+    # Cold cache fallback also has a stable retained footer.
+    home=footer_motion(home,"cold")
+    assert_home_record(main)
     # Choose a bundled wallpaper through the same visible launcher settings
     # flow. This creates a real matching frost cache; no test-only production
     # entry point or fabricated cache file is used.
@@ -87,6 +146,45 @@ try:
     shell("input","keyevent","4");wait_panel()
     assert_home_record(main)
     home=dump("01-home-wallpaper")
+    home=footer_motion(home,"cached")
+    assert_home_record(main)
+    # Open the real control Settings tile and return; Home labels must
+    # remain hidden until the actual Control Center is dismissed.
+    tap(node(home,label="Quick"));wait_panel()
+    control=dump("footer-external-start")
+    settings=[n for n in control.iter("node") if n.get("text")=="Settings"]
+    assert settings
+    tap(settings[-1]);wait_panel()
+    assert "com.android.settings" in resumed(), resumed()
+    shell("input","keyevent","4");wait_panel()
+    assert_home_record(main)
+    control=dump("footer-external-return")
+    node(control,label="Back")
+    assert not any(n.get("text")=="Quick" for n in control.iter("node"))
+    shell("input","keyevent","4");wait_panel()
+    home=dump("footer-external-home")
+    node(home,label="Quick")
+    # Exercise disabled animations through the normal preference UI.
+    def toggle_animations(home):
+        center=node(home,rid="softkey_center")
+        a,b,c,d=map(int,re.findall(r"\d+",center.get("bounds","")))
+        x,y=(a+c)//2,(b+d)//2
+        shell("input","swipe",str(x),str(y),str(x),str(y),"800");wait_panel()
+        tap(node(dump("footer-anim-settings"),label="Appearance"));wait_panel()
+        for i in range(5):
+            page=dump("footer-anim-appearance-"+str(i))
+            target=next((n for n in page.iter("node") if n.get("text")=="Animations"),None)
+            if target is not None: break
+            shell("input","swipe","240","470","240","130","250");wait_panel()
+        assert target is not None
+        tap(target);wait_panel()
+        shell("input","keyevent","4");wait_panel()
+        shell("input","keyevent","4");wait_panel()
+        return dump("footer-animation-home")
+    home=toggle_animations(home)
+    home=footer_motion(home,"no-animation")
+    home=toggle_animations(home)
+    main=resumed()
     for i in range(2):
         tap(node(home,rid="softkey_center")); wait_panel()
         assert_home_record(main)
@@ -502,7 +600,8 @@ try:
     shell("input","keyevent","4");wait_panel()
     assert "MainActivity" in resumed(), resumed()
     log = shell("logcat","-d")
-    if "Embedded panel failed" in log or "FATAL EXCEPTION" in log:
+    app_crashes=re.findall(r"FATAL EXCEPTION[^\n]*\n[^\n]*Process: ([^,\n]+)",log)
+    if "Embedded panel failed" in log or any(p==PKG or p.startswith(PKG+":") or p.startswith("com.flipos.launcher.smoke.fixture") for p in app_crashes):
         raise AssertionError("Legacy fallback or runtime crash occurred")
     (OUT/"result.txt").write_text("PASS: drawer, control and notices panels opened/closed in same MainActivity record for repeated cycles; drawer options and control focus paths reachable; system Back returns Home.\n"+main+"\n")
 finally:
