@@ -155,16 +155,17 @@ assert find(off,"home_media_title") is None
 assert "F21 smoke audio session" in shell("dumpsys","media_session")
 standard=mode("standard")
 assert node(standard,"home_media_title").get("text")=="Smoke Track 1"
-# Use the physical-key-style menu entry: a prior tap leaves focus parked
-# on Home and the first touchscreen tap of a focusable menu can only focus.
-# Check menu focus explicitly before OK, and require that the drawer actually opened.
+# Reproduce the frequent post-media-touch path: park focus on wallpaper,
+# then a *single* touch on the menu must really open it, not only focus it.
 center=node(standard,"softkey_center")
-if center.get("focused")!="true":
-    _, _, _, card_bottom=bounds(node(standard,"home_media_card"))
-    _, footer_top, _, _=bounds(center)
-    shell("input","tap","300",str((card_bottom+footer_top)//2));wait(.3);key(20)
-    assert node(dump("09-menu-ready"),"softkey_center").get("focused")=="true"
-key(23)
+_, _, _, card_bottom=bounds(node(standard,"home_media_card"))
+_, footer_top, _, _=bounds(center)
+assert footer_top-card_bottom>=8
+shell("input","tap","300",str((card_bottom+footer_top)//2));wait(.3)
+parked=dump("09-menu-unfocused")
+assert node(parked,"home_root").get("focused")=="true"
+assert node(parked,"softkey_center").get("focused")=="false"
+tap(node(parked,"softkey_center"))
 drawer=dump("10-drawer-hides-media")
 node(drawer,"apps_grid")
 assert find(drawer,"home_media_title") is None

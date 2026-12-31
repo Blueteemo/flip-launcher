@@ -737,6 +737,13 @@ class MainActivity : AppCompatActivity() {
                 // Focus parking is invisible on blank wallpaper; real interactive views
                 // still handle this same touch normally.
                 homeRoot.requestFocus()
+            } else if (!appMenuButton.isFocused) {
+                // A touch after parking focus (e.g. touching media controls or
+                // wallpaper) must open the menu on its first tap. Android's
+                // clickable, focusable-in-touch-mode View otherwise spends
+                // ACTION_UP obtaining focus instead of invoking its click.
+                // Focus on DOWN; keep the existing native click/long-click path.
+                appMenuButton.requestFocus()
             }
         }
         return super.dispatchTouchEvent(event)
