@@ -39,6 +39,15 @@ def live_progress_pixels(name, progress_bounds):
     pixels=raw[offset+(y*width+x1)*4:offset+(y*width+x2)*4]
     (OUT/(name+".png")).write_bytes(adb("exec-out","screencap","-p"))
     return pixels
+def region_pixels(rect):
+    raw=adb("exec-out","screencap")
+    width,height,fmt=struct.unpack_from("<III",raw)
+    offset=len(raw)-width*height*4
+    assert fmt in (1,2) and offset in (12,16),(width,height,fmt,offset)
+    x1,y1,x2,y2=rect
+    return b"".join(raw[offset+(y*width+x1)*4:offset+(y*width+x2)*4] for y in range(y1,y2))
+def mean_delta(a,b):
+    return sum(abs(x-y) for x,y in zip(a,b))/len(a)
 def find(root,rid=None,labels=()):
     for n in root.iter("node"):
         if rid and n.get("resource-id","").endswith("/"+rid): return n
@@ -112,9 +121,22 @@ assert node(paused,"home_media_toggle").get("content-desc") in ("Play","播放")
 _, _, _, card_bottom = bounds(node(paused,"home_media_card"))
 _, footer_top, _, _ = bounds(node(paused,"softkey_right"))
 assert footer_top-card_bottom>=8, (card_bottom,footer_top)
-shell("input","tap","300",str((card_bottom+footer_top)//2));wait(.3);key(20);key(19)
+shell("input","tap","300",str((card_bottom+footer_top)//2));wait(.3);key(20)
+x1,y1,x2,y2=bounds(node(paused,"home_media_toggle"))
+w,h=x2-x1,y2-y1
+# Sample a corner inside the view bounds but outside the rounded focus
+# silhouette, plus the top-middle edge inside the painted focus.
+corner=(x1+2,y1+2,x1+4,y1+4)
+middle=(x1+w//2-2,y1+4,x1+w//2+2,y1+6)
+corner_before=region_pixels(corner)
+middle_before=region_pixels(middle)
+key(19)
 focused=dump("04-focused-toggle")
 assert node(focused,"home_media_toggle").get("focused")=="true"
+corner_delta=mean_delta(corner_before,region_pixels(corner))
+middle_delta=mean_delta(middle_before,region_pixels(middle))
+(OUT/"rounded-focus.txt").write_text(f"corner delta={corner_delta:.3f}; middle delta={middle_delta:.3f}\n")
+assert corner_delta<1 and middle_delta>5,(corner_delta,middle_delta)
 key(23)
 assert node(dump("05-resumed-via-ok"),"home_media_toggle").get("content-desc") in ("Pause","暂停")
 key(20)
@@ -147,10 +169,29 @@ compact=mode("compact")
 assert node(compact,"home_media_title").get("text")=="Smoke Track 1"
 assert find(compact,"home_media_previous") is None
 assert find(compact,"home_media_duration") is None
+# Only the small decorative meter is sampled; the elapsed-label progress
+# logic remains unchanged and no external audio is needed.
+x1,y1,x2,y2=bounds(node(compact,"home_media_card"))
+scale=(x2-x1)/280
+rect=(x1+round(10*scale), y1+round(15*scale),
+      x1+round(34*scale), y1+round(45*scale))
+rest=region_pixels(rect)
 tap(node(compact,"home_media_toggle"))
 compact_playing=dump("mode-compact-playing")
 assert node(compact_playing,"home_media_toggle").get("content-desc") in ("Pause","暂停")
+samples=[]
+for i in range(8):
+    samples.append(region_pixels(rect))
+    wait(.067+i*.011)
+(OUT/"compact-meter-playing.png").write_bytes(adb("exec-out","screencap","-p"))
+assert len(set(samples))>=2, "Compact meter does not visibly animate"
 tap(node(compact_playing,"home_media_toggle"))
+paused_again=region_pixels(rect)
+wait(.5)
+paused_later=region_pixels(rect)
+(OUT/"compact-meter-paused.png").write_bytes(adb("exec-out","screencap","-p"))
+(OUT/"compact-meter.txt").write_text(f"{len(set(samples))} distinct frames; paused/rest delta={mean_delta(rest,paused_again):.3f}; paused/later delta={mean_delta(paused_again,paused_later):.3f}\n")
+assert rest==paused_again==paused_later, "Paused meter did not restore the original still glyph"
 off=mode("off")
 assert find(off,"home_media_title") is None
 assert "F21 smoke audio session" in shell("dumpsys","media_session")
@@ -186,4 +227,4 @@ shell("am","force-stop",FIXTURE_PKG)
 # A stock Nexus launcher startup crash when wm size changes is unrelated.
 crashes=re.findall(r"FATAL EXCEPTION[^\n]*\n[^\n]*Process: ([^,\n]+)",(OUT/"logcat.txt").read_text())
 assert not any(p==PKG or p.startswith(PKG+":") or p==FIXTURE_PKG or p.startswith(FIXTURE_PKG+":") for p in crashes),crashes
-(OUT/"result.txt").write_text("PASS: no session and no notification access hide the card; Standard by default, pause holds metadata; Home D-pad/up/OK/down, media previous/next, progress, settings four modes, drawer hide and return, and ended session. Synthetic session only; no audio played.\n")
+(OUT/"result.txt").write_text("PASS: no session and no notification access hide the card; Standard by default, pause holds metadata; Home D-pad/up/OK/down, media previous/next, progress, settings four modes, drawer hide and return, ended session, rounded focus corner, and compact animated/still meter. Synthetic session only; no audio played.\n")

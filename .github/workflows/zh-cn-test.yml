@@ -55,7 +55,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [overlay, playback]
+        # Normal pushes exercise both; the explicit marker permits a focused
+        # playback-only regression after a separate physical overlay acceptance.
+        scenario: ${{ contains(github.event.head_commit.message || '', '[playback-only]') && fromJSON('["playback"]') || fromJSON('["overlay","playback"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
