@@ -39,6 +39,8 @@ internal class HomePlaybackCard @JvmOverloads constructor(
     private var mode = PlaybackCard.STANDARD
     private var data: HomePlayback? = null
     private var active = false
+    private var meterRunning = false
+    private var meterPhase = PlaybackMeterMotion.REST
     private var sourceArt: Bitmap? = null
     private var sizedArt: Bitmap? = null
     private val title = label(0xFFF8F9FC.toInt(), true).apply { id = R.id.home_media_title }
@@ -78,6 +80,18 @@ internal class HomePlaybackCard @JvmOverloads constructor(
         override fun run() {
             updateProgress()
             scheduleTick()
+        }
+    }
+
+    private val meterTick = object : Runnable {
+        override fun run() {
+            if (!meterRunning || !shouldAnimateMeter()) {
+                stopMeter()
+                return
+            }
+            meterPhase = PlaybackMeterMotion.next(meterPhase)
+            meter.meterPhase = meterPhase
+            handler.postDelayed(this, PlaybackMeterMotion.INTERVAL_MS)
         }
     }
 
@@ -130,17 +144,42 @@ internal class HomePlaybackCard @JvmOverloads constructor(
             applyVisibility()
             requestLayout()
             refreshMaterial()
+            refreshMeterMotion()
         }
     }
 
     fun start() {
         active = true
         scheduleTick()
+        refreshMeterMotion()
     }
 
     fun stop() {
         active = false
         handler.removeCallbacks(tick)
+        stopMeter()
+    }
+
+    private fun shouldAnimateMeter(): Boolean = PlaybackMeterMotion.shouldAnimate(
+        active, mode == PlaybackCard.COMPACT,
+        isAttachedToWindow && isShown && windowVisibility == VISIBLE && meter.visibility == VISIBLE,
+        data?.playing == true,
+    )
+
+    private fun refreshMeterMotion() {
+        if (!shouldAnimateMeter()) {
+            stopMeter()
+        } else if (!meterRunning) {
+            meterRunning = true
+            handler.postDelayed(meterTick, PlaybackMeterMotion.INTERVAL_MS)
+        }
+    }
+
+    private fun stopMeter() {
+        meterRunning = false
+        handler.removeCallbacks(meterTick)
+        meterPhase = PlaybackMeterMotion.REST
+        meter.meterPhase = meterPhase
     }
 
     /** Called on Home's already-existing asynchronous frost-cache update, not on each frame. */
@@ -174,6 +213,7 @@ internal class HomePlaybackCard @JvmOverloads constructor(
         }
         updateProgress()
         scheduleTick()
+        refreshMeterMotion()
     }
 
     private fun label(color: Int, bold: Boolean = false, alignEnd: Boolean = false) = TextView(context).apply {
@@ -336,6 +376,11 @@ internal class HomePlaybackCard @JvmOverloads constructor(
         canvas.restoreToCount(save)
     }
 
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) refreshMeterMotion() else stopMeter()
+    }
+
     override fun onDetachedFromWindow() {
         stop()
         data = null
@@ -350,6 +395,8 @@ internal class HomePlaybackCard @JvmOverloads constructor(
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val path = Path()
         var kind = initial
+            set(value) { if (field != value) { field = value; invalidate() } }
+        var meterPhase = PlaybackMeterMotion.REST
             set(value) { if (field != value) { field = value; invalidate() } }
 
         init {
@@ -398,7 +445,8 @@ internal class HomePlaybackCard @JvmOverloads constructor(
                     val a = sign * 9f; val b = sign * 12f
                     canvas.drawRoundRect(minOf(a,b), -9f, maxOf(a,b), 9f, 1.4f, 1.4f, paint)
                 }
-                Kind.METER -> listOf(7f, 14f, 10f).forEachIndexed { i, h ->
+                Kind.METER -> for (i in 0..2) {
+                    val h = PlaybackMeterMotion.height(meterPhase, i)
                     val x = -7f + i * 5f
                     canvas.drawRoundRect(x, -h / 2, x + 3f, h / 2, 1.5f, 1.5f, paint)
                 }
