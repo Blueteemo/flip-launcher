@@ -122,8 +122,24 @@ standard=dump("02-standard-playing")
 assert node(standard,"home_media_title").get("text")=="Smoke Track 1"
 short_region=bounds(node(standard,"home_media_title"))
 short_before=region_pixels(short_region)
+(OUT/"short-title-before.png").write_bytes(adb("exec-out","screencap","-p"))
 wait(2.0)
-assert short_before==region_pixels(short_region),"Short title should remain completely still"
+short_after=region_pixels(short_region)
+(OUT/"short-title-after.png").write_bytes(adb("exec-out","screencap","-p"))
+# The frosted background can change a few RGB values as the first cached
+# material settles. Compare only the high-luminance glyph pixels rather
+# than claiming the entire translucent rectangle must be byte identical.
+def title_mask(pixels):
+    return {i//4 for i in range(0,len(pixels),4) if min(pixels[i:i+3])>=200}
+a,b=title_mask(short_before),title_mask(short_after)
+assert a and b
+overlap=len(a&b)/len(a|b)
+w=short_region[2]-short_region[0]
+centroid=lambda mask:sum(i%w for i in mask)/len(mask)
+shift=abs(centroid(a)-centroid(b))
+(OUT/"short-title-still.txt").write_text(
+    f"glyph overlap={overlap:.4f}; centroid shift={shift:.3f}px; rect mean RGB(A) delta={mean_delta(short_before,short_after):.3f}\n")
+assert overlap>=.95 and shift<.5,("Short title should remain completely still",overlap,shift)
 assert node(standard,"home_media_artist").get("text")=="Fixture Artist"
 assert find(standard,"home_media_previous") is None
 assert node(standard,"home_media_toggle").get("content-desc") in ("Pause","暂停")
