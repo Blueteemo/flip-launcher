@@ -230,6 +230,31 @@ shell("am","force-stop",FIXTURE_PKG);wait(2)
 assert find(dump("12-session-ended"),"home_media_title") is None
 shell("am","start-foreground-service","-n",FIXTURE);wait(2)
 node(dump("13-restarted"),"home_media_title")
+# A normal fixture accepted every preceding explicit transport action;
+# none should have been automatically retried through a media key.
+ordinary=shell("logcat","-d","-s","FlipMediaFixture:I")
+assert "mediaKey=" not in ordinary, ordinary
+# Compatibility fixture advertises both actions but intentionally ignores
+# transport callbacks. The per-session explicit media key must work once.
+shell("am","start-foreground-service","-n",FIXTURE,"--ez","media_keys_only","true","--ez","long_title","true");wait(2)
+long_page=dump("15-long-playing")
+title_region=bounds(node(long_page,"home_media_title"))
+title_a=region_pixels(title_region)
+wait(1.2)
+title_b=region_pixels(title_region)
+(OUT/"long-title-scroll.png").write_bytes(adb("exec-out","screencap","-p"))
+assert title_a!=title_b, "Overflowing title did not move"
+assert node(long_page,"home_media_title").get("focusable")=="false"
+tap(node(long_page,"home_media_toggle"))
+pause_key_only=dump("16-media-key-pause")
+assert node(pause_key_only,"home_media_toggle").get("content-desc") in ("Play","播放")
+tap(node(pause_key_only,"home_media_toggle"))
+play_key_only=dump("17-media-key-play")
+assert node(play_key_only,"home_media_toggle").get("content-desc") in ("Pause","暂停")
+compat=shell("logcat","-d","-s","FlipMediaFixture:I")
+(OUT/"media-key-fallback.txt").write_text(compat)
+assert compat.count("mediaKey=127 onlyKeys=true")==1 and compat.count("mediaKey=126 onlyKeys=true")==1,compat
+assert "transport.pause onlyKeys=true" in compat and "transport.play onlyKeys=true" in compat,compat
 shell("cmd","notification","disallow_listener",LISTENER)
 shell("am","force-stop",PKG);shell("am","start","-n",MAIN);wait(2)
 assert find(dump("14-no-notification-access"),"home_media_title") is None
@@ -238,4 +263,4 @@ shell("am","force-stop",FIXTURE_PKG)
 # A stock Nexus launcher startup crash when wm size changes is unrelated.
 crashes=re.findall(r"FATAL EXCEPTION[^\n]*\n[^\n]*Process: ([^,\n]+)",(OUT/"logcat.txt").read_text())
 assert not any(p==PKG or p.startswith(PKG+":") or p==FIXTURE_PKG or p.startswith(FIXTURE_PKG+":") for p in crashes),crashes
-(OUT/"result.txt").write_text("PASS: no session and no notification access hide the card; Compact by default, pause holds metadata; Home D-pad/up/OK/down, media previous/next, progress, settings four modes, drawer hide and return, ended session, rounded focus corner, and compact animated/still meter. Synthetic session only; no audio played.\n")
+(OUT/"result.txt").write_text("PASS: no session and no notification access hide the card; Compact by default, pause holds metadata; Home D-pad/up/OK/down, media previous/next, progress, settings four modes, drawer hide and return, ended session, rounded focus corner, compact animated/still meter, long title and guarded explicit media-key fallback. Synthetic session only; no audio played.\n")

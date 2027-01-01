@@ -55,6 +55,13 @@ internal class HomePlaybackObserver(context: Context, private val update: (HomeP
     private val entries = LinkedHashMap<MediaSession.Token, Entry>()
     private var selected: Entry? = null
     private var running = false
+    private var commandGeneration = 0L
+    private var pendingToggle: PendingToggle? = null
+    private var pendingFallback: Runnable? = null
+    private data class PendingToggle(
+        val generation: Long, val token: MediaSession.Token, val entry: Entry,
+        val initialState: Int, val action: Long, val keyCode: Int,
+    )
     private val listener = MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
         if (running) setControllers(controllers.orEmpty())
     }
@@ -75,6 +82,7 @@ internal class HomePlaybackObserver(context: Context, private val update: (HomeP
     fun stop() {
         if (!running) return
         running = false
+        cancelFallback()
         runCatching { manager.removeOnActiveSessionsChangedListener(listener) }
         entries.values.forEach { runCatching { it.controller.unregisterCallback(it.callback) } }
         entries.clear()
@@ -171,12 +179,53 @@ internal class HomePlaybackObserver(context: Context, private val update: (HomeP
                 }
             }
         }
+        pendingToggle?.let { pending ->
+            // Position-only callbacks with the same playback state are not a
+            // transition. A changed state/selection invalidates the old click.
+            if (selected !== pending.entry || entries[pending.token] !== pending.entry ||
+                pending.entry.state?.state != pending.initialState) cancelFallback()
+        }
         update(best)
+    }
+
+    private fun cancelFallback() {
+        commandGeneration++
+        pendingFallback?.let(handler::removeCallbacks)
+        pendingFallback = null
+        pendingToggle = null
+    }
+
+    private fun sendMediaButton(controller: MediaController, code: Int) {
+        val time = SystemClock.uptimeMillis()
+        controller.dispatchMediaButtonEvent(KeyEvent(time, time, KeyEvent.ACTION_DOWN, code, 0))
+        controller.dispatchMediaButtonEvent(KeyEvent(time, time, KeyEvent.ACTION_UP, code, 0))
+    }
+
+    private fun scheduleExplicitFallback(entry: Entry, state: PlaybackState, action: Long, keyCode: Int) {
+        val token = entry.controller.sessionToken
+        val pending = PendingToggle(commandGeneration, token, entry, state.state, action, keyCode)
+        pendingToggle = pending
+        val callback = Runnable {
+            if (!running || pendingToggle !== pending ||
+                commandGeneration != pending.generation || selected !== entry || entries[token] !== entry)
+                return@Runnable
+            // Read the real current state rather than trusting a potentially
+            // delayed notification/callback or pretending the action succeeded.
+            val actual = runCatching { entry.controller.playbackState }.getOrNull()
+            cancelFallback()
+            if (actual == null || actual.state != pending.initialState ||
+                actual.actions and pending.action == 0L) return@Runnable
+            runCatching { sendMediaButton(entry.controller, pending.keyCode) }
+        }
+        pendingFallback = callback
+        handler.postDelayed(callback, 450L)
     }
 
     /** Only a visible user's click/OK issues a command to the currently selected, supported session. */
     fun command(command: PlaybackCommand) {
         if (!running) return
+        // Each intentional input invalidates any older deferred retry.
+        cancelFallback()
         val entry = selected ?: return
         val data = snapshot(entry) ?: return
         val controller = entry.controller
@@ -186,13 +235,19 @@ internal class HomePlaybackObserver(context: Context, private val update: (HomeP
                 PlaybackCommand.PREVIOUS -> if (data.canPrevious) transport.skipToPrevious()
                 PlaybackCommand.NEXT -> if (data.canNext) transport.skipToNext()
                 PlaybackCommand.TOGGLE -> if (data.canToggle) {
+                    val state = entry.state ?: return
                     val direct = if (data.playing) PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY
-                    if ((entry.state?.actions ?: 0L) and direct != 0L) {
+                    if (state.actions and direct != 0L) {
                         if (data.playing) transport.pause() else transport.play()
+                        // Some sessions advertise explicit transport actions
+                        // but accept only media keys. Try the same explicit
+                        // direction once if the state has not changed.
+                        scheduleExplicitFallback(entry, state, direct,
+                            if (data.playing) KeyEvent.KEYCODE_MEDIA_PAUSE else KeyEvent.KEYCODE_MEDIA_PLAY)
                     } else {
-                        val time = SystemClock.uptimeMillis()
-                        controller.dispatchMediaButtonEvent(KeyEvent(time, time, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 0))
-                        controller.dispatchMediaButtonEvent(KeyEvent(time, time, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 0))
+                        // Preserve the original single toggle for sessions
+                        // that advertise only ACTION_PLAY_PAUSE; never retry it.
+                        sendMediaButton(controller, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
                     }
                 }
             }
