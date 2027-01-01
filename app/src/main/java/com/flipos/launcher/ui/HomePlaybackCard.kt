@@ -44,7 +44,13 @@ internal class HomePlaybackCard @JvmOverloads constructor(
     private var meterStartedAtMs = 0L
     private var sourceArt: Bitmap? = null
     private var sizedArt: Bitmap? = null
-    private val title = label(0xFFF8F9FC.toInt(), true).apply { id = R.id.home_media_title }
+    private val title = PlaybackTitleMarquee(context).apply {
+        id = R.id.home_media_title
+        setTextColor(0xFFF8F9FC.toInt())
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        includeFontPadding = false
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+    }
     private val artist = label(0xFFDADDE8.toInt()).apply { id = R.id.home_media_artist }
     private val coverShape = GradientDrawable().apply { setColor(0x4C74717A) }
     private var coverRadius = -1f
@@ -147,6 +153,7 @@ internal class HomePlaybackCard @JvmOverloads constructor(
             requestLayout()
             refreshMaterial()
             refreshMeterMotion()
+            title.setMotionEnabled(active && visibility == VISIBLE)
         }
     }
 
@@ -154,12 +161,14 @@ internal class HomePlaybackCard @JvmOverloads constructor(
         active = true
         scheduleTick()
         refreshMeterMotion()
+        title.setMotionEnabled(visibility == VISIBLE)
     }
 
     fun stop() {
         active = false
         handler.removeCallbacks(tick)
         stopMeter()
+        title.setMotionEnabled(false)
     }
 
     private fun shouldAnimateMeter(): Boolean = PlaybackMeterMotion.shouldAnimate(
@@ -202,7 +211,7 @@ internal class HomePlaybackCard @JvmOverloads constructor(
             cachedMaterial = null
             if (hadFocus) onFocusLost?.invoke()
         } else {
-            setLabel(title, actual.title)
+            title.updateTitle(actual.title)
             setLabel(artist, actual.artist.ifBlank { context.getString(R.string.playback_card_unknown_artist) })
             setArtwork(actual.art)
             toggle.kind = if (actual.playing) Kind.PAUSE else Kind.PLAY
@@ -217,6 +226,7 @@ internal class HomePlaybackCard @JvmOverloads constructor(
         updateProgress()
         scheduleTick()
         refreshMeterMotion()
+        title.setMotionEnabled(active && visibility == VISIBLE)
     }
 
     private fun label(color: Int, bold: Boolean = false, alignEnd: Boolean = false) = TextView(context).apply {
@@ -314,8 +324,8 @@ internal class HomePlaybackCard @JvmOverloads constructor(
         }
         if (compact) {
             box(meter, 10f, 15f, 24f, 30f)
-            box(title, 40f, 10f, 175f, 25f, 21f)
-            box(artist, 40f, 34f, 175f, 18f, 15f)
+            box(title, 40f, 8f, 175f, 24f, 21f)
+            box(artist, 40f, 36f, 175f, 18f, 15f)
             box(toggle, 219f, 8f, 44f, 44f)
         } else if (full) {
             box(cover, 13f, 12f, 64f, 64f)
