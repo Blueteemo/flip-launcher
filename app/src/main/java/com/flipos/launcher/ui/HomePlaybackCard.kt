@@ -13,6 +13,7 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.TextUtils
 import android.util.AttributeSet
 import android.util.TypedValue
@@ -40,7 +41,7 @@ internal class HomePlaybackCard @JvmOverloads constructor(
     private var data: HomePlayback? = null
     private var active = false
     private var meterRunning = false
-    private var meterPhase = PlaybackMeterMotion.REST
+    private var meterStartedAtMs = 0L
     private var sourceArt: Bitmap? = null
     private var sizedArt: Bitmap? = null
     private val title = label(0xFFF8F9FC.toInt(), true).apply { id = R.id.home_media_title }
@@ -89,9 +90,10 @@ internal class HomePlaybackCard @JvmOverloads constructor(
                 stopMeter()
                 return
             }
-            meterPhase = PlaybackMeterMotion.next(meterPhase)
-            meter.meterPhase = meterPhase
-            handler.postDelayed(this, PlaybackMeterMotion.INTERVAL_MS)
+            // Uptime, not accumulated callbacks: missed frames do not speed
+            // up or slow down the decorative rhythm.
+            meter.meterElapsedMs = SystemClock.uptimeMillis() - meterStartedAtMs
+            handler.postDelayed(this, PlaybackMeterMotion.FRAME_INTERVAL_MS)
         }
     }
 
@@ -171,15 +173,16 @@ internal class HomePlaybackCard @JvmOverloads constructor(
             stopMeter()
         } else if (!meterRunning) {
             meterRunning = true
-            handler.postDelayed(meterTick, PlaybackMeterMotion.INTERVAL_MS)
+            meterStartedAtMs = SystemClock.uptimeMillis()
+            handler.postDelayed(meterTick, PlaybackMeterMotion.FRAME_INTERVAL_MS)
         }
     }
 
     private fun stopMeter() {
         meterRunning = false
         handler.removeCallbacks(meterTick)
-        meterPhase = PlaybackMeterMotion.REST
-        meter.meterPhase = meterPhase
+        meterStartedAtMs = 0L
+        meter.meterElapsedMs = PlaybackMeterMotion.REST_MS
     }
 
     /** Called on Home's already-existing asynchronous frost-cache update, not on each frame. */
@@ -396,7 +399,7 @@ internal class HomePlaybackCard @JvmOverloads constructor(
         private val path = Path()
         var kind = initial
             set(value) { if (field != value) { field = value; invalidate() } }
-        var meterPhase = PlaybackMeterMotion.REST
+        var meterElapsedMs = PlaybackMeterMotion.REST_MS
             set(value) { if (field != value) { field = value; invalidate() } }
 
         init {
@@ -446,7 +449,7 @@ internal class HomePlaybackCard @JvmOverloads constructor(
                     canvas.drawRoundRect(minOf(a,b), -9f, maxOf(a,b), 9f, 1.4f, 1.4f, paint)
                 }
                 Kind.METER -> for (i in 0..2) {
-                    val h = PlaybackMeterMotion.height(meterPhase, i)
+                    val h = PlaybackMeterMotion.height(meterElapsedMs, i)
                     val x = -7f + i * 5f
                     canvas.drawRoundRect(x, -h / 2, x + 3f, h / 2, 1.5f, 1.5f, paint)
                 }

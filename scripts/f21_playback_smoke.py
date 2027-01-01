@@ -189,11 +189,13 @@ tap(node(compact,"home_media_toggle"))
 compact_playing=dump("mode-compact-playing")
 assert node(compact_playing,"home_media_toggle").get("content-desc") in ("Pause","暂停")
 samples=[]
-for i in range(8):
+for i in range(16):
     samples.append(region_pixels(rect))
-    wait(.067+i*.011)
+    wait(.031+(i%7)*.007)
 (OUT/"compact-meter-playing.png").write_bytes(adb("exec-out","screencap","-p"))
-assert len(set(samples))>=2, "Compact meter does not visibly animate"
+# Six discrete keyframes alone can never yield seven distinct exact
+# still images. More than six confirms the interpolated drawing states.
+assert len(set(samples))>6, "Compact meter did not show interpolated frames"
 tap(node(compact_playing,"home_media_toggle"))
 paused_again=region_pixels(rect)
 wait(.5)
