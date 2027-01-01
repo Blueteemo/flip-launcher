@@ -8,18 +8,44 @@ import android.os.SystemClock
 import android.view.View
 import android.widget.TextView
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 internal object PlaybackTitleMotion {
-    const val HOLD_MS = 850L
+    const val START_HOLD_MS = 1800L
+    const val END_HOLD_MS = 1500L
+    const val FADE_OUT_MS = 160L
+    const val FADE_IN_MS = 180L
     const val FRAME_MS = 33L
-    const val SPEED_DP_PER_SECOND = 32f
+    const val SPEED_DP_PER_SECOND = 24f
+
+    private fun travelMillis(overflowPx: Float, speedPxPerSecond: Float): Long =
+        ceil(overflowPx * 1000f / speedPxPerSecond).toLong()
+
+    fun cycleMillis(overflowPx: Float, speedPxPerSecond: Float): Long =
+        START_HOLD_MS + travelMillis(overflowPx, speedPxPerSecond) + END_HOLD_MS + FADE_OUT_MS + FADE_IN_MS
 
     fun offset(elapsedMs: Long, overflowPx: Float, speedPxPerSecond: Float): Float {
         if (overflowPx <= 0f || speedPxPerSecond <= 0f) return 0f
-        val travel = ceil(overflowPx * 1000f / speedPxPerSecond).toLong()
-        val phase = elapsedMs.coerceAtLeast(0L) % (HOLD_MS * 2 + travel)
-        return ((phase - HOLD_MS).coerceIn(0L, travel) * speedPxPerSecond / 1000f)
+        val travel = travelMillis(overflowPx, speedPxPerSecond)
+        val phase = elapsedMs.coerceAtLeast(0L) % cycleMillis(overflowPx, speedPxPerSecond)
+        // Stay at the end until fully faded. Reset invisibly, then fade in
+        // at the first character; never animate two copies or shift the card.
+        if (phase >= START_HOLD_MS + travel + END_HOLD_MS + FADE_OUT_MS) return 0f
+        return ((phase - START_HOLD_MS).coerceIn(0L, travel) * speedPxPerSecond / 1000f)
             .coerceAtMost(overflowPx)
+    }
+
+    fun opacity(elapsedMs: Long, overflowPx: Float, speedPxPerSecond: Float): Float {
+        if (overflowPx <= 0f || speedPxPerSecond <= 0f) return 1f
+        val phase = elapsedMs.coerceAtLeast(0L) % cycleMillis(overflowPx, speedPxPerSecond)
+        val fadeStart = START_HOLD_MS + travelMillis(overflowPx, speedPxPerSecond) + END_HOLD_MS
+        val reset = fadeStart + FADE_OUT_MS
+        fun eased(t: Float) = t * t * (3f - 2f * t)
+        return when {
+            phase < fadeStart -> 1f
+            phase < reset -> 1f - eased((phase - fadeStart).toFloat() / FADE_OUT_MS)
+            else -> eased((phase - reset).toFloat() / FADE_IN_MS)
+        }.coerceIn(0f, 1f)
     }
 }
 
@@ -35,6 +61,7 @@ internal class PlaybackTitleMarquee(context: Context) : TextView(context) {
     private var runningMotion = false
     private var startMs = 0L
     private var offsetPx = 0f
+    private var titleOpacity = 1f
     private val tick = object : Runnable {
         override fun run() {
             val overflow = overflow()
@@ -42,10 +69,13 @@ internal class PlaybackTitleMarquee(context: Context) : TextView(context) {
                 stopMotion()
                 return
             }
-            val next = PlaybackTitleMotion.offset(SystemClock.uptimeMillis() - startMs, overflow,
-                PlaybackTitleMotion.SPEED_DP_PER_SECOND * resources.displayMetrics.density)
-            if (offsetPx != next) {
+            val elapsed = SystemClock.uptimeMillis() - startMs
+            val speed = PlaybackTitleMotion.SPEED_DP_PER_SECOND * resources.displayMetrics.density
+            val next = PlaybackTitleMotion.offset(elapsed, overflow, speed)
+            val opacity = PlaybackTitleMotion.opacity(elapsed, overflow, speed)
+            if (offsetPx != next || titleOpacity != opacity) {
                 offsetPx = next
+                titleOpacity = opacity
                 invalidate()
             }
             clock.postDelayed(this, PlaybackTitleMotion.FRAME_MS)
@@ -93,7 +123,11 @@ internal class PlaybackTitleMarquee(context: Context) : TextView(context) {
     private fun stopMotion() {
         runningMotion = false
         clock.removeCallbacks(tick)
-        if (offsetPx != 0f) { offsetPx = 0f; invalidate() }
+        if (offsetPx != 0f || titleOpacity != 1f) {
+            offsetPx = 0f
+            titleOpacity = 1f
+            invalidate()
+        }
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -121,7 +155,10 @@ internal class PlaybackTitleMarquee(context: Context) : TextView(context) {
         canvas.translate(compoundPaddingLeft - x,
             compoundPaddingTop + ((innerHeight - line.height) / 2f).coerceAtLeast(0f))
         line.paint.color = currentTextColor
+        val originalAlpha = line.paint.alpha
+        line.paint.alpha = (originalAlpha * titleOpacity).roundToInt().coerceIn(0, 255)
         line.draw(canvas)
+        line.paint.alpha = originalAlpha
         canvas.restoreToCount(save)
     }
 

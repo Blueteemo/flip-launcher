@@ -120,6 +120,10 @@ assert node(standard,"home_media_progress") is not None
 tap(node(standard,"home_media_toggle"))
 standard=dump("02-standard-playing")
 assert node(standard,"home_media_title").get("text")=="Smoke Track 1"
+short_region=bounds(node(standard,"home_media_title"))
+short_before=region_pixels(short_region)
+wait(2.0)
+assert short_before==region_pixels(short_region),"Short title should remain completely still"
 assert node(standard,"home_media_artist").get("text")=="Fixture Artist"
 assert find(standard,"home_media_previous") is None
 assert node(standard,"home_media_toggle").get("content-desc") in ("Pause","暂停")
@@ -239,11 +243,15 @@ assert "mediaKey=" not in ordinary, ordinary
 shell("am","start-foreground-service","-n",FIXTURE,"--ez","media_keys_only","true","--ez","long_title","true");wait(2)
 long_page=dump("15-long-playing")
 title_region=bounds(node(long_page,"home_media_title"))
-title_a=region_pixels(title_region)
-wait(1.2)
-title_b=region_pixels(title_region)
+title_frames=[region_pixels(title_region)]
+# New beginning hold is 1.8 seconds; sample beyond that period without
+# relying on exact uiautomator settling time.
+for delay in (.45, .7, 1.0, .5):
+    wait(delay)
+    title_frames.append(region_pixels(title_region))
 (OUT/"long-title-scroll.png").write_bytes(adb("exec-out","screencap","-p"))
-assert title_a!=title_b, "Overflowing title did not move"
+(OUT/"long-title-scroll.txt").write_text(f"{len(set(title_frames))} distinct title frames (long, 1.8 s initial hold)\n")
+assert len(set(title_frames))>=2,"Overflowing title did not move"
 assert node(long_page,"home_media_title").get("focusable")=="false"
 tap(node(long_page,"home_media_toggle"))
 pause_key_only=dump("16-media-key-pause")

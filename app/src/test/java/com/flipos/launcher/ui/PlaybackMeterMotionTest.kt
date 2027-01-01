@@ -16,30 +16,33 @@ class PlaybackMeterMotionTest {
         assertTrue(PlaybackMeterMotion.FRAME_INTERVAL_MS in 30L..36L)
     }
 
-    @Test fun restAndOriginalCadencePreserved() {
+    @Test fun restAndIndependentCadences() {
         fun heights(time: Long) = (0..2).map { PlaybackMeterMotion.height(time, it) }
         assertEquals(listOf(7f, 14f, 10f), heights(PlaybackMeterMotion.REST_MS))
-        assertEquals(720L, PlaybackMeterMotion.cycleMillis)
-        assertEquals(listOf(9f, 12f, 7f), heights(120L))
-        assertEquals(heights(0L), heights(720L))
-        assertEquals(heights(33L), heights(720L+33L))
-        assertEquals(listOf(8f, 13f, 8.5f), heights(60L))
-        assertTrue((0L until 720L step 33L).map { heights(it) }.toSet().size > 12)
+        assertEquals(listOf(900L, 1100L, 1300L), (0..2).map(PlaybackMeterMotion::periodMillis))
+        for (column in 0..2) {
+            val period = PlaybackMeterMotion.periodMillis(column)
+            assertEquals(PlaybackMeterMotion.height(33L, column),
+                PlaybackMeterMotion.height(period + 33L, column), .0001f)
+        }
+        assertTrue(heights(0L) != heights(900L))
+        assertTrue(heights(0L) != heights(1100L))
+        assertTrue(heights(0L) != heights(1300L))
+        assertTrue((0L..1300L step 33L).map { heights(it) }.toSet().size > 24)
     }
 
-    @Test fun curveIsContinuousAndSubpixelAtApproxThirtyFps() {
+    @Test fun continuousCurvesWithReducedSideBarRange() {
         for (column in 0..2) {
-            for (time in 0L..PlaybackMeterMotion.cycleMillis) {
+            val period = PlaybackMeterMotion.periodMillis(column)
+            val max = if (column == 1) 14f else 12f
+            for (time in 0L..period) {
                 val h = PlaybackMeterMotion.height(time, column)
-                assertTrue(h in 7f..14f)
+                assertTrue(h in 7f..max)
                 val next = PlaybackMeterMotion.height(time + PlaybackMeterMotion.FRAME_INTERVAL_MS, column)
-                assertTrue(abs(next-h) < 1.3f)
+                assertTrue(abs(next-h) < .7f)
             }
-            for (boundary in 0L..PlaybackMeterMotion.cycleMillis step PlaybackMeterMotion.PHASE_MS) {
-                val at = PlaybackMeterMotion.height(boundary, column)
-                assertTrue(abs(at-PlaybackMeterMotion.height(boundary-1L, column))<.01f)
-                assertTrue(abs(at-PlaybackMeterMotion.height(boundary+1L, column))<.01f)
-            }
+            assertTrue(abs(PlaybackMeterMotion.height(period-1, column) -
+                PlaybackMeterMotion.height(period+1, column)) < .04f)
         }
     }
 }
