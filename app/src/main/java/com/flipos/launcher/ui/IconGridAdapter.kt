@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.recyclerview.widget.RecyclerView
 import com.flipos.launcher.R
+import com.flipos.launcher.data.LauncherPrefs
 
 /** Grid of individual icons inside one icon pack, for picking a replacement app icon. */
 class IconGridAdapter(
@@ -41,11 +42,11 @@ class IconGridAdapter(
     inner class VH(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val icon: ImageView = itemView.findViewById(R.id.icon)
 
-        // Same focus/press squircle the app drawer uses, so the picker is
+        // Original icon artwork gets a neutral focus plate, so the picker is
         // navigable by D-pad with a visible highlight on the focused icon.
         init {
             itemView.findViewById<View>(R.id.icon_frame).background =
-                SquircleDrawable(highlightColor(itemView.context))
+                SquircleDrawable(highlightColor(itemView.context)).also { it.setMaskShape(LauncherPrefs.IconShape.NONE) }
         }
 
         fun bind(name: String) {

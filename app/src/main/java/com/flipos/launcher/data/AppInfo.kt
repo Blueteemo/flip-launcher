@@ -15,6 +15,7 @@ data class AppInfo(
     val packageName: String,
     val activityName: String,
     val icon: Drawable,
+    val iconMaskShape: LauncherPrefs.IconShape = LauncherPrefs.IconShape.NONE,
 ) {
     val componentName: ComponentName
         get() = ComponentName(packageName, activityName)

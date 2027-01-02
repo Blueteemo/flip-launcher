@@ -6,6 +6,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.os.Build
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.util.LruCache
@@ -30,7 +32,9 @@ object AppRepository {
      * changes.
      */
     private const val ICON_CACHE_SIZE = 400
-    private val renderedIconCache = LruCache<String, android.graphics.Bitmap>(ICON_CACHE_SIZE)
+    private data class CachedIcon(val bitmap: android.graphics.Bitmap, val mask: LauncherPrefs.IconShape)
+    private data class ResolvedIcon(val drawable: Drawable, val mask: LauncherPrefs.IconShape)
+    private val renderedIconCache = LruCache<String, CachedIcon>(ICON_CACHE_SIZE)
 
     private data class CatalogKey(val generation: Long, val configuration: String, val dpi: Int)
     private data class Catalog(val key: CatalogKey, val entries: List<AppInfo>)
@@ -123,11 +127,13 @@ object AppRepository {
                 // launcher entry in our own drawer.
                 if (ai.packageName == self) return@mapNotNull null
                 val key = ComponentName(ai.packageName, ai.name).flattenToString()
+                val resolved = resolveIcon(context, prefs, key) { ri.loadIcon(pm) }
                 AppInfo(
                     label = ri.loadLabel(pm).toString(),
                     packageName = ai.packageName,
                     activityName = ai.name,
-                    icon = resolveIcon(context, prefs, key) { ri.loadIcon(pm) },
+                    icon = resolved.drawable,
+                    iconMaskShape = resolved.mask,
                 )
             }
             .sortedBy { it.label.lowercase() }
@@ -170,11 +176,13 @@ object AppRepository {
                 .filter { it.exported && it.enabled }
                 .map { ai ->
                     val key = ComponentName(packageName, ai.name).flattenToString()
+                    val resolved = resolveIcon(context, prefs, key) { ai.loadIcon(pm) }
                     AppInfo(
                         label = ai.loadLabel(pm).toString(),
                         packageName = packageName,
                         activityName = ai.name,
-                        icon = resolveIcon(context, prefs, key) { ai.loadIcon(pm) },
+                        icon = resolved.drawable,
+                        iconMaskShape = resolved.mask,
                     )
                 }
                 .sortedBy { it.activityName }
@@ -195,11 +203,13 @@ object AppRepository {
         return try {
             @Suppress("DEPRECATION")
             val ai = pm.getActivityInfo(component, 0)
+            val resolved = resolveIcon(context, prefs, key) { ai.loadIcon(pm) }
             AppInfo(
                 label = ai.loadLabel(pm).toString(),
                 packageName = component.packageName,
                 activityName = component.className,
-                icon = resolveIcon(context, prefs, key) { ai.loadIcon(pm) },
+                icon = resolved.drawable,
+                iconMaskShape = resolved.mask,
             )
         } catch (e: PackageManager.NameNotFoundException) {
             null
@@ -213,15 +223,15 @@ object AppRepository {
      * memoized in [renderedIconCache]; the raw/unshaped path isn't cached since
      * those drawables come straight from PM per query anyway.
      */
-    private fun resolveIcon(context: Context, prefs: LauncherPrefs, componentKey: String, fallback: () -> Drawable): Drawable {
+    private fun resolveIcon(context: Context, prefs: LauncherPrefs, componentKey: String, fallback: () -> Drawable): ResolvedIcon {
         val shape = prefs.getIconShape()
         val wrapEnabled = prefs.isIconWrapEnabled(componentKey)
         if (!wrapEnabled || shape == LauncherPrefs.IconShape.NONE) {
-            return rawIcon(context, prefs, componentKey, fallback())
+            return ResolvedIcon(rawIcon(context, prefs, componentKey, fallback()), LauncherPrefs.IconShape.NONE)
         }
         val legacyBg = prefs.isLegacyIconBackgroundEnabled()
         val cacheKey = iconCacheKey(context, prefs, componentKey, shape, legacyBg)
-        renderedIconCache.get(cacheKey)?.let { return BitmapDrawable(context.resources, it) }
+        renderedIconCache.get(cacheKey)?.let { return ResolvedIcon(BitmapDrawable(context.resources, it.bitmap), it.mask) }
 
         val raw = rawIcon(context, prefs, componentKey, fallback())
         val rendered = IconShapeRenderer.render(
@@ -231,8 +241,10 @@ object AppRepository {
             wrapEnabled = true,
             legacyBackgroundEnabled = legacyBg,
         )
-        (rendered as? BitmapDrawable)?.bitmap?.let { renderedIconCache.put(cacheKey, it) }
-        return rendered
+        val adaptive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && raw is AdaptiveIconDrawable
+        val mask = IconShapeGeometry.renderedMask(shape, wrapEnabled, adaptive, legacyBg)
+        (rendered as? BitmapDrawable)?.bitmap?.let { renderedIconCache.put(cacheKey, CachedIcon(it, mask)) }
+        return ResolvedIcon(rendered, mask)
     }
 
     private fun iconCacheKey(

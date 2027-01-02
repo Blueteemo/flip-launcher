@@ -8,17 +8,14 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import androidx.annotation.ColorInt
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.sign
-import kotlin.math.sin
+import android.graphics.RectF
+import com.flipos.launcher.data.IconShapeGeometry
+import com.flipos.launcher.data.LauncherPrefs
 
 /**
- * Squircle (superellipse, n=4) highlight shown behind the focused/pressed/
- * selected app drawer icon. Drawn as a path rather than a rounded-rect shape
- * so the corners read as a continuous curve like the icon shapes themselves,
- * and is invisible outside those states so it behaves like the selector
- * drawable it replaces.
+ * Shape-aware highlight behind focused/pressed/selected app icons.
+ * Uses the same geometry as the icon mask, with a neutral rounded plate
+ * for original artwork. Invisible outside those states.
  */
 class SquircleDrawable(@ColorInt color: Int = 0) : Drawable() {
 
@@ -28,6 +25,15 @@ class SquircleDrawable(@ColorInt color: Int = 0) : Drawable() {
     }
     private val path = Path()
     private var visible = false
+    private var shape = LauncherPrefs.IconShape.SQUIRCLE
+
+    fun setMaskShape(mask: LauncherPrefs.IconShape) {
+        val next = IconShapeGeometry.focusShape(mask)
+        if (next == shape) return
+        shape = next
+        buildPath(bounds)
+        invalidateSelf()
+    }
 
     fun setColor(@ColorInt color: Int) {
         if (paint.color != color) {
@@ -42,19 +48,7 @@ class SquircleDrawable(@ColorInt color: Int = 0) : Drawable() {
     }
 
     private fun buildPath(bounds: Rect) {
-        path.reset()
-        if (bounds.isEmpty) return
-        val cx = bounds.exactCenterX()
-        val cy = bounds.exactCenterY()
-        val rx = bounds.width() / 2f
-        val ry = bounds.height() / 2f
-        for (i in 0..SEGMENTS) {
-            val t = (i.toFloat() / SEGMENTS) * (2 * Math.PI).toFloat()
-            val x = cx + rx * sign(cos(t)) * abs(cos(t)).pow(HALF_EXPONENT)
-            val y = cy + ry * sign(sin(t)) * abs(sin(t)).pow(HALF_EXPONENT)
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        path.close()
+        IconShapeGeometry.build(path, RectF(bounds), shape)
     }
 
     override fun isStateful() = true
@@ -84,10 +78,4 @@ class SquircleDrawable(@ColorInt color: Int = 0) : Drawable() {
 
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 
-    private companion object {
-        const val SEGMENTS = 64
-        const val HALF_EXPONENT = 0.5f
-    }
 }
-
-private fun Float.pow(exp: Float): Float = Math.pow(this.toDouble(), exp.toDouble()).toFloat()

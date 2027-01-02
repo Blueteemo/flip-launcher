@@ -96,6 +96,7 @@ class AppGridAdapter(
                     itemView.layoutParams = lp
                 }
             }
+            highlight.setMaskShape(app.iconMaskShape)
             highlight.setColor(NotificationDotColor.forIcon(app.key, app.icon))
             val density = Resources.getSystem().displayMetrics.density
             // Before the grid's first layout pass, gridWidthPx/gridHeightPx are

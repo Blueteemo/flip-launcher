@@ -16,9 +16,6 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import androidx.palette.graphics.Palette
-import kotlin.math.cos
-import kotlin.math.pow
-import kotlin.math.sin
 
 /**
  * Masks app icons into the user's chosen [LauncherPrefs.IconShape].
@@ -174,39 +171,6 @@ object IconShapeRenderer {
         return Color.rgb(channel(Color.red(color)), channel(Color.green(color)), channel(Color.blue(color)))
     }
 
-    private fun pathFor(shape: LauncherPrefs.IconShape, size: Int): Path {
-        val s = size.toFloat()
-        return when (shape) {
-            LauncherPrefs.IconShape.CIRCLE -> Path().apply { addOval(0f, 0f, s, s, Path.Direction.CW) }
-            LauncherPrefs.IconShape.SQUARE -> Path().apply { addRect(0f, 0f, s, s, Path.Direction.CW) }
-            LauncherPrefs.IconShape.ROUNDED_SQUARE -> Path().apply {
-                val r = s * 0.22f
-                addRoundRect(0f, 0f, s, s, r, r, Path.Direction.CW)
-            }
-            LauncherPrefs.IconShape.SQUIRCLE -> squirclePath(s)
-            // Never reached: render() short-circuits before masking when the shape is NONE.
-            LauncherPrefs.IconShape.NONE -> Path().apply { addRect(0f, 0f, s, s, Path.Direction.CW) }
-        }
-    }
-
-    /** Superellipse |x/r|^n + |y/r|^n = 1 (n=4), sampled into a polygon for a true squircle. */
-    private fun squirclePath(size: Float): Path {
-        val path = Path()
-        val r = size / 2f
-        val n = 4.0
-        val steps = 90
-        for (i in 0..steps) {
-            val t = 2 * Math.PI * i / steps
-            val ct = cos(t)
-            val st = sin(t)
-            val x = r + r * ct.sign() * ct.absPow(n)
-            val y = r + r * st.sign() * st.absPow(n)
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        path.close()
-        return path
-    }
-
-    private fun Double.sign(): Float = if (this < 0) -1f else 1f
-    private fun Double.absPow(n: Double): Float = kotlin.math.abs(this).pow(2.0 / n).toFloat()
+    private fun pathFor(shape: LauncherPrefs.IconShape, size: Int): Path =
+        Path().also { IconShapeGeometry.build(it, RectF(0f, 0f, size.toFloat(), size.toFloat()), shape) }
 }
