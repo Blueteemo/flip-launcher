@@ -2,6 +2,7 @@ package com.flipos.launcher.ui
 
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.os.Build
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -25,6 +26,7 @@ class HomeRailAdapter(
     private val onClick: (position: Int, item: RailItem) -> Unit,
     private val onLongClick: (position: Int, item: RailItem) -> Unit,
     private val hasNotification: (AppInfo) -> Boolean = { false },
+    private val underlineFocus: Boolean = false,
 ) : RecyclerView.Adapter<HomeRailAdapter.VH>() {
 
     private val items = ArrayList<RailItem>()
@@ -71,6 +73,14 @@ class HomeRailAdapter(
         private val circle: FrameLayout = itemView.findViewById(R.id.circle)
         private val icon: ImageView = itemView.findViewById(R.id.icon)
         private val notifDot: View = itemView.findViewById(R.id.notif_dot)
+        private val underline = if (underlineFocus) RailUnderlineDrawable(
+            itemView.resources.displayMetrics.density,
+            itemView.context.accentColorAlpha(0xE0),
+            itemView.resources.getDimensionPixelSize(R.dimen.rail_circle_max),
+        ).also {
+            itemView.background = it
+            if (Build.VERSION.SDK_INT >= 26) itemView.defaultFocusHighlightEnabled = false
+        } else null
 
         fun applySlotHeight() {
             if (itemHeightPx > 0) {
@@ -82,6 +92,7 @@ class HomeRailAdapter(
                 val discPx = (itemHeightPx * 0.82f).toInt().coerceIn(1, maxPx)
                 if (circle.layoutParams.width != discPx || circle.layoutParams.height != discPx)
                     circle.layoutParams = circle.layoutParams.apply { width = discPx; height = discPx }
+                underline?.setIconSize(discPx)
                 val dotPx = (discPx * 0.42f).toInt().coerceAtLeast(
                     (14 * itemView.resources.displayMetrics.density).toInt(),
                 )
@@ -92,9 +103,11 @@ class HomeRailAdapter(
 
         fun bind(item: RailItem) {
             applySlotHeight()
-            // The focus tile (bg_rail_focus) is white so we can tint it to the
-            // user's accent at ~30% alpha, keeping it subtle over the wallpaper.
-            itemView.backgroundTintList = ColorStateList.valueOf(itemView.context.accentColorAlpha(0x4D))
+            // The generic profile retains its original translucent tile.
+            // The keypad profile uses only the line, from the same accent as
+            // the middle soft key; it never tints the entire shortcut slot.
+            if (underline == null)
+                itemView.backgroundTintList = ColorStateList.valueOf(itemView.context.accentColorAlpha(0x4D))
             // D-pad right off the rail returns to the center "app menu" button
             // (mirrors that button's left = jump to the rail).
             itemView.nextFocusRightId = R.id.softkey_center

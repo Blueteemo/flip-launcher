@@ -262,6 +262,7 @@ class MainActivity : AppCompatActivity() {
             hasNotification = { app ->
                 prefs.isIconNotificationDotEnabled() && NotificationCounts.packagesWithNotifications.contains(app.packageName)
             },
+            underlineFocus = F21HomeKeys.enabled(Build.MODEL, prefs.getKeyProfile()),
         )
         rail.layoutManager = LinearLayoutManager(this)
         rail.adapter = adapter

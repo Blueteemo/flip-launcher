@@ -587,6 +587,43 @@ try:
     rail_rows = [n for n in rail if any(x.get("resource-id", "").endswith("/circle") for x in n.iter("node"))]
     assert rail_rows, "No home shortcut rows found after locale switch"
     assert abs(height(rail_rows[0])-slot)<=2, (height(rail_rows[0]), slot, rail_rows[0].attrib)
+    # F21 rail focus uses a short underline, not a full-row tint.
+    # Move focus with the physical-key event path and compare actual pixels.
+    def rgba_frame():
+        raw=adb("exec-out","screencap")
+        w,h,fmt=struct.unpack_from("<III",raw)
+        offset=len(raw)-w*h*4
+        assert (w,h)==(480,640) and fmt in (1,2) and offset in (12,16)
+        return raw[offset:]
+    rail_row=rail_rows[0]
+    disc=node(rail_row,rid="circle")
+    l,t,r,b=map(int,re.findall(r"\d+",rail_row.get("bounds","")))
+    dl,dt,dr,db=map(int,re.findall(r"\d+",disc.get("bounds","")))
+    unselected=rgba_frame()
+    shell("input","keyevent","21");wait_panel()
+    focused=dump("31-zh-home-rail-focus")
+    row=next(n for n in node(focused,rid="shortcuts_rail").iter("node")
+        if n.get("focused")=="true")
+    assert row.get("content-desc"), row.attrib
+    selected=rgba_frame()
+    cx=(dl+dr)//2
+    points=[(x,y) for x in range(cx-20,cx+21) for y in range(db+2,min(db+12,b))]
+    def cyan(raw,x,y):
+        rr,gg,bb=raw[(y*480+x)*4:(y*480+x)*4+3]
+        return bb-rr>65 and gg-rr>40 and bb>130
+    added=sum(cyan(selected,x,y) and not cyan(unselected,x,y) for x,y in points)
+    assert added>=18, ("missing shortcut focus underline",added)
+    # Wallpaper at the outer row sides should stay the same.
+    sides=[(x,y) for x in (l+3,r-4) for y in range(t+6,b-6)]
+    delta=sum(sum(abs(a-b) for a,b in zip(selected[(y*480+x)*4:(y*480+x)*4+3],
+        unselected[(y*480+x)*4:(y*480+x)*4+3])) for x,y in sides)/(len(sides)*3)
+    assert delta<3, ("full rail tile tint",delta)
+    shell("input","keyevent","22");wait_panel()
+    released=rgba_frame()
+    residual=sum(cyan(released,x,y) and not cyan(unselected,x,y) for x,y in points)
+    assert residual<5, ("rail focus underline retained after moving away",residual)
+    (OUT/"rail-underline.txt").write_text(f"focus cyan delta pixels={added}; outer row RGB delta={delta:.3f}; unfocused residual={residual}\n")
+    home=dump("31-zh-home-rail-released")
     zh_main=resumed()
     assert PKG in zh_main and "MainActivity" in zh_main
     shell("cmd","notification","post","-t","SmokeNotice1","smoke1","Example_body")
