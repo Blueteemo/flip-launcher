@@ -43,6 +43,17 @@ class HomeRailAdapter(
         notifyDataSetChanged()
     }
 
+    fun reconcileAttachedSlots(rail: RecyclerView) {
+        for (i in 0 until rail.childCount) {
+            (rail.getChildViewHolder(rail.getChildAt(i)) as? VH)?.applySlotHeight()
+        }
+    }
+
+    override fun onViewAttachedToWindow(holder: VH) {
+        super.onViewAttachedToWindow(holder)
+        holder.applySlotHeight()
+    }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val view = LayoutInflater.from(parent.context)
             .inflate(R.layout.item_home_rail, parent, false)
@@ -61,19 +72,26 @@ class HomeRailAdapter(
         private val icon: ImageView = itemView.findViewById(R.id.icon)
         private val notifDot: View = itemView.findViewById(R.id.notif_dot)
 
-        fun bind(item: RailItem) {
+        fun applySlotHeight() {
             if (itemHeightPx > 0) {
-                itemView.layoutParams = itemView.layoutParams.apply { height = itemHeightPx }
+                if (itemView.layoutParams.height != itemHeightPx)
+                    itemView.layoutParams = itemView.layoutParams.apply { height = itemHeightPx }
                 // Size the disc from the slot height so it never overflows a short
                 // rail (e.g. QVGA), capped at the design maximum on tall screens.
                 val maxPx = itemView.resources.getDimensionPixelSize(R.dimen.rail_circle_max)
                 val discPx = (itemHeightPx * 0.82f).toInt().coerceIn(1, maxPx)
-                circle.layoutParams = circle.layoutParams.apply { width = discPx; height = discPx }
+                if (circle.layoutParams.width != discPx || circle.layoutParams.height != discPx)
+                    circle.layoutParams = circle.layoutParams.apply { width = discPx; height = discPx }
                 val dotPx = (discPx * 0.42f).toInt().coerceAtLeast(
                     (14 * itemView.resources.displayMetrics.density).toInt(),
                 )
-                notifDot.layoutParams = notifDot.layoutParams.apply { width = dotPx; height = dotPx }
+                if (notifDot.layoutParams.width != dotPx || notifDot.layoutParams.height != dotPx)
+                    notifDot.layoutParams = notifDot.layoutParams.apply { width = dotPx; height = dotPx }
             }
+        }
+
+        fun bind(item: RailItem) {
+            applySlotHeight()
             // The focus tile (bg_rail_focus) is white so we can tint it to the
             // user's accent at ~30% alpha, keeping it subtle over the wallpaper.
             itemView.backgroundTintList = ColorStateList.valueOf(itemView.context.accentColorAlpha(0x4D))

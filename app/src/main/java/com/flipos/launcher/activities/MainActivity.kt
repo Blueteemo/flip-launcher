@@ -268,10 +268,12 @@ class MainActivity : AppCompatActivity() {
         rail.itemAnimator = null
         // Slot height is computed from the rail's actual height so 5 shortcuts are
         // always visible without scrolling, regardless of screen size/aspect ratio.
-        rail.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-            val available = view.height - view.paddingTop - view.paddingBottom
-            if (available > 0) adapter.setItemHeightPx(available / HomeRailAdapter.SLOTS_VISIBLE)
+        rail.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            // Locale/activity recreation may bind children after the first layout.
+            // Reconcile slot metrics outside RecyclerView's layout dispatch.
+            rail.post { syncRailSlotHeight() }
         }
+        rail.post { syncRailSlotHeight() }
 
         findViewById<TextView>(R.id.softkey_left).setOnClickListener { openLeftKeyApp() }
         findViewById<TextView>(R.id.softkey_right).setOnClickListener { openRightKeyApp() }
@@ -341,6 +343,7 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         updateClock()
+        rail.post { syncRailSlotHeight() }
         val stamp = currentHomeStamp()
         if (stamp != homeDataStamp) {
             refreshShortcuts()
@@ -467,6 +470,17 @@ class MainActivity : AppCompatActivity() {
         if (text.toString() != value) text = value
     }
 
+    private fun syncRailSlotHeight() {
+        if (isDestroyed || !::rail.isInitialized || !::adapter.isInitialized) return
+        val available = rail.height - rail.paddingTop - rail.paddingBottom
+        if (available > 0 && !rail.isComputingLayout) {
+            adapter.setItemHeightPx(available / HomeRailAdapter.SLOTS_VISIBLE)
+            // Existing/restored holders may have used their XML wrap-content size
+            // even if adapter metadata already contains the correct slot height.
+            adapter.reconcileAttachedSlots(rail)
+        }
+    }
+
     private fun refreshShortcuts() {
         val requested = currentHomeStamp()
         loader.load(
@@ -485,7 +499,9 @@ class MainActivity : AppCompatActivity() {
             },
             consume = { entries ->
                 if (!isDestroyed) {
+                    syncRailSlotHeight()
                     adapter.submit(entries)
+                    rail.post { syncRailSlotHeight() }
                     // A package or shortcut change during the load must not mark
                     // the new state as already rendered.
                     if (currentHomeStamp() == requested) homeDataStamp = requested

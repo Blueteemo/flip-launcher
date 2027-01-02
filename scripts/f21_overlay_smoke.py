@@ -521,6 +521,17 @@ try:
     shell("input","keyevent","4");wait_panel()
     home=dump("31-zh-home")
     node(home,label="快捷")
+    # Locale changes recreate Home while the shortcut list loads asynchronously.
+    # The XML default is a tightly packed 54dp row; five measured slots must
+    # still span the full rail height after recreation.
+    rail = node(home, rid="shortcuts_rail")
+    def height(n):
+        _, y1, _, y2 = map(int, re.findall(r"\d+", n.get("bounds", "")))
+        return y2 - y1
+    slot = (height(rail) - 2 * round(12 * 208 / 160)) // 5
+    rail_rows = [n for n in rail if any(x.get("resource-id", "").endswith("/circle") for x in n.iter("node"))]
+    assert rail_rows, "No home shortcut rows found after locale switch"
+    assert abs(height(rail_rows[0])-slot)<=2, (height(rail_rows[0]), slot, rail_rows[0].attrib)
     zh_main=resumed()
     assert PKG in zh_main and "MainActivity" in zh_main
     shell("cmd","notification","post","-t","SmokeNotice1","smoke1","Example_body")
