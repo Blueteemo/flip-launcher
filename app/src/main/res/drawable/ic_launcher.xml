@@ -1,37 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="72dp"
-    android:height="72dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:fillColor="#0F1117"
-        android:pathData="M0,0h108v108h-108z" />
-    <path
-        android:fillColor="#1FC3F4"
-        android:pathData="M28,28h12v12h-12z" />
-    <path
-        android:fillColor="#1FC3F4"
-        android:pathData="M48,28h12v12h-12z" />
-    <path
-        android:fillColor="#1FC3F4"
-        android:pathData="M68,28h12v12h-12z" />
-    <path
-        android:fillColor="#1FC3F4"
-        android:pathData="M28,48h12v12h-12z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M48,48h12v12h-12z" />
-    <path
-        android:fillColor="#1FC3F4"
-        android:pathData="M68,48h12v12h-12z" />
-    <path
-        android:fillColor="#1FC3F4"
-        android:pathData="M28,68h12v12h-12z" />
-    <path
-        android:fillColor="#1FC3F4"
-        android:pathData="M48,68h12v12h-12z" />
-    <path
-        android:fillColor="#1FC3F4"
-        android:pathData="M68,68h12v12h-12z" />
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="72dp" android:height="72dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#0F1117" android:pathData="M0,0h108v108h-108z"/>
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M32,28H47Q51,28 51,32V47Q51,51 47,51H32Q28,51 28,47V32Q28,28 32,28Z M32,32H47V47H32Z"/>
+    <path android:fillColor="#1FC3F4" android:fillType="evenOdd" android:pathData="M61,28H76Q80,28 80,32V47Q80,51 76,51H61Q57,51 57,47V32Q57,28 61,28Z M61,32H76V47H61Z"/>
+    <path android:fillColor="#1FC3F4" android:fillType="evenOdd" android:pathData="M32,57H47Q51,57 51,61V76Q51,80 47,80H32Q28,80 28,76V61Q28,57 32,57Z M32,61H47V76H32Z"/>
+    <path android:fillColor="#1FC3F4" android:fillType="evenOdd" android:pathData="M61,57H76Q80,57 80,61V76Q80,80 76,80H61Q57,80 57,76V61Q57,57 61,57Z M61,61H76V76H61Z"/>
 </vector>
