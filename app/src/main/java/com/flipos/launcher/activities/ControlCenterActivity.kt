@@ -29,6 +29,7 @@ import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
@@ -489,6 +490,13 @@ internal class ControlCenterScreen(
         }
         for (child in listOf(icon, name, state)) child.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         focusable(v, index)
+        // Focus on DOWN, not UP. A clickable View that is focusable in touch
+        // mode otherwise consumes the first tap just acquiring focus.
+        // Return false so Android still handles the native click/cancel path.
+        v.setOnTouchListener { view, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN && !view.isFocused) view.requestFocus()
+            false
+        }
         v.setOnClickListener { v.requestFocus(); action() }
         return Tile(v, name, state, icon)
     }
