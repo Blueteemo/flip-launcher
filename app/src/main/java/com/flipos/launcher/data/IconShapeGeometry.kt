@@ -13,15 +13,25 @@ object IconShapeGeometry {
     fun renderedMask(shape: LauncherPrefs.IconShape, wrap: Boolean, adaptive: Boolean, legacyBackground: Boolean): LauncherPrefs.IconShape =
         if (wrap && (adaptive || legacyBackground)) shape else LauncherPrefs.IconShape.NONE
 
-    fun focusShape(mask: LauncherPrefs.IconShape): LauncherPrefs.IconShape =
-        if (mask == LauncherPrefs.IconShape.NONE) LauncherPrefs.IconShape.ROUNDED_SQUARE else mask
+    fun focusShape(mask: LauncherPrefs.IconShape): LauncherPrefs.IconShape = mask
+
+    /** Original art may have completely square corners. A shallow neutral
+     * plate curve fits the 4dp outer inset without hiding the focus corners
+     * under an arbitrarily shaped foreground icon. */
+    const val RAW_FOCUS_RADIUS_FRACTION = 0.05f
 
     fun build(path: Path, bounds: RectF, shape: LauncherPrefs.IconShape) {
         path.reset()
         if (bounds.isEmpty) return
         when (shape) {
             LauncherPrefs.IconShape.CIRCLE -> path.addOval(bounds, Path.Direction.CW)
-            LauncherPrefs.IconShape.SQUARE, LauncherPrefs.IconShape.NONE -> path.addRect(bounds, Path.Direction.CW)
+            LauncherPrefs.IconShape.SQUARE -> path.addRect(bounds, Path.Direction.CW)
+            LauncherPrefs.IconShape.NONE -> {
+                // NONE artwork bypasses the renderer's mask entirely; this
+                // path is only used as a neutral focus background.
+                val r = minOf(bounds.width(), bounds.height()) * RAW_FOCUS_RADIUS_FRACTION
+                path.addRoundRect(bounds, r, r, Path.Direction.CW)
+            }
             LauncherPrefs.IconShape.ROUNDED_SQUARE -> {
                 val r = minOf(bounds.width(), bounds.height()) * 0.22f
                 path.addRoundRect(bounds, r, r, Path.Direction.CW)

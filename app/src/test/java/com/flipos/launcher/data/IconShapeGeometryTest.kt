@@ -19,6 +19,7 @@ class IconShapeGeometryTest {
             assertEquals(IconShape.NONE, IconShapeGeometry.renderedMask(shape, true, false, false))
         }
         assertEquals(IconShape.NONE, IconShapeGeometry.renderedMask(IconShape.NONE, true, true, true))
-        assertEquals(IconShape.ROUNDED_SQUARE, IconShapeGeometry.focusShape(IconShape.NONE))
+        assertEquals(IconShape.NONE, IconShapeGeometry.focusShape(IconShape.NONE))
+        assertEquals(0.05f, IconShapeGeometry.RAW_FOCUS_RADIUS_FRACTION, 0.001f)
     }
 }
