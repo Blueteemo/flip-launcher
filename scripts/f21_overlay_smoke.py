@@ -154,6 +154,11 @@ try:
     settings=[n for n in control.iter("node") if n.get("text")=="Settings"]
     assert settings
     tap(settings[-1]);wait_panel()
+    # Cold Android Settings startup can outlast the usual window transition
+    # on a busy CI runner. Check the same single tap, not an alternate path.
+    for _ in range(12):
+        if "com.android.settings" in resumed(): break
+        time.sleep(.4)
     assert "com.android.settings" in resumed(), resumed()
     shell("input","keyevent","4");wait_panel()
     assert_home_record(main)
@@ -214,6 +219,52 @@ try:
         node(control,label="Control center")
         node(control,label="Wi-Fi")
         if i==0:
+            # C-style tiles: test the same Wi-Fi card through two real states.
+            # No card-filling blue (including on focus); only glyph and status
+            # text change. The isolated emulator, never a physical device, is
+            # allowed to switch the public Wi-Fi setting for this assertion.
+            def wifi_frame(on):
+                shell("svc", "wifi", "enable" if on else "disable")
+                time.sleep(3)
+                for attempt in range(4):
+                    page = dump(f"06-wifi-{'on' if on else 'off'}-{attempt}")
+                    tile = next((n for n in page.iter("node") if
+                        n.get("content-desc", "").startswith("Wi-Fi, ")), None)
+                    if tile is not None:
+                        status = tile.get("content-desc")
+                        if (on and status in ("Wi-Fi, On", "Wi-Fi, Connected")) or (not on and status == "Wi-Fi, Off"):
+                            raw = adb("exec-out", "screencap")
+                            w,h,fmt = struct.unpack_from("<III",raw)
+                            offset=len(raw)-w*h*4
+                            assert (w,h)==(480,640) and fmt in (1,2) and offset in (12,16)
+                            bounds=tuple(map(int,re.findall(r"\d+",tile.get("bounds",""))))
+                            return raw[offset:], bounds
+                    time.sleep(.6)
+                raise AssertionError("Wi-Fi state not settled: "+str(on))
+            original_wifi = shell("settings","get","global","wifi_on").strip()
+            try:
+                enabled, bounds = wifi_frame(True)
+                disabled, bounds_off = wifi_frame(False)
+                assert bounds == bounds_off
+                l,t,r,b = bounds
+                # Side interior gutter: no icon, text, or focus stroke.
+                gutter = [(x,y) for x in range(l+12,l+18) for y in range(t+28,b-28)]
+                assert gutter
+                def rgb(data,x,y): return data[(y*480+x)*4:(y*480+x)*4+3]
+                delta=sum(sum(abs(a-b) for a,b in zip(rgb(enabled,x,y),rgb(disabled,x,y)))
+                          for x,y in gutter)/(len(gutter)*3)
+                assert delta < 2, ("Wi-Fi background changed", delta)
+                center_x=(l+r)//2
+                # The center glyph should acquire cyan pixels only when on.
+                def cyan(data):
+                    return sum(1 for x in range(center_x-24,center_x+25)
+                               for y in range(t+9,min(t+65,b))
+                               if (lambda p:p[2]-p[0]>65 and p[1]-p[0]>40 and p[2]>150)(rgb(data,x,y)))
+                assert cyan(enabled) > cyan(disabled)+50, (cyan(enabled), cyan(disabled))
+                (OUT/"quick-c-visual.txt").write_text(f"Wi-Fi card neutral delta={delta:.3f}; active cyan pixels={cyan(enabled)}, inactive={cyan(disabled)}\n")
+            finally:
+                shell("svc","wifi","disable" if original_wifi=="0" else "enable")
+                time.sleep(2)
             shell("input","keyevent","20")
             shell("input","keyevent","20")
             dump("07-control-brightness-focus")

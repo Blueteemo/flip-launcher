@@ -41,6 +41,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnPreDraw
@@ -53,6 +54,7 @@ import com.flipos.launcher.ui.WallpaperFrost
 import com.flipos.launcher.util.ControlCenterNavigation
 import com.flipos.launcher.util.F21HomeKeys
 import com.flipos.launcher.util.BackgroundLoader
+import com.flipos.launcher.util.accentColor
 import kotlin.math.roundToInt
 
 /** Lightweight, keypad-first control panel. Only public Android APIs are used;
@@ -176,7 +178,11 @@ internal class ControlCenterScreen(
     private fun px(v: Int) = (v * scale).roundToInt().coerceAtLeast(1)
     private val white = 0xFFF4F7FC.toInt()
     private val secondary = 0xFFCCD1DA.toInt()
-    private val blueEdge = 0xFF77C5FF.toInt()
+    // Active state and keyboard focus are distinct: only the glyph and status
+    // text indicate whether a feature is enabled; focus uses the outline.
+    private val focusAccent by lazy { accentColor() }
+    private val activeIconTint by lazy { ColorUtils.blendARGB(focusAccent, white, 0.28f) }
+    private val activeStatusTint by lazy { ColorUtils.blendARGB(focusAccent, white, 0.36f) }
 
     override fun create(saved: Bundle?): View {
         val savedInstanceState = saved
@@ -404,18 +410,17 @@ internal class ControlCenterScreen(
         maxLines = 1; ellipsize = TextUtils.TruncateAt.END
     }
 
-    private fun glass(on: Boolean, selected: Boolean, radius: Int): GradientDrawable {
-        val colors = if (on) intArrayOf(0xC83C95E0.toInt(), 0xAC1854AB.toInt())
-            else intArrayOf(0x38FFFFFF, 0x12FFFFFF)
+    private fun glass(selected: Boolean, radius: Int): GradientDrawable {
+        val colors = intArrayOf(0x38FFFFFF, 0x12FFFFFF)
         return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors).apply {
             cornerRadius = px(radius).toFloat()
-            setStroke(px(if (selected) 3 else 1), if (selected) blueEdge else 0x32FFFFFF)
+            setStroke(px(if (selected) 3 else 1), if (selected) focusAccent else 0x32FFFFFF)
         }
     }
 
-    private fun background(on: Boolean, radius: Int) = StateListDrawable().apply {
-        addState(intArrayOf(android.R.attr.state_focused), glass(on, true, radius))
-        addState(intArrayOf(), glass(on, false, radius))
+    private fun background(radius: Int) = StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_focused), glass(true, radius))
+        addState(intArrayOf(), glass(false, radius))
     }
 
     private fun icon(resId: Int, size: Int) = ImageView(this).apply {
@@ -439,7 +444,7 @@ internal class ControlCenterScreen(
     private fun createTile(index: Int, iconRes: Int, labelRes: Int, action: () -> Unit): Tile {
         val v = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            background = background(false, 25)
+            background = background(25)
             setPadding(px(3), px(8), px(3), px(8))
             isClickable = true
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -491,7 +496,7 @@ internal class ControlCenterScreen(
     private fun createSlider(index: Int, resId: Int, label: Int, tint: Int): Slider {
         val v = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL
-            background = background(false, 24)
+            background = background(24)
             setPadding(px(14), px(6), px(14), px(6))
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -576,8 +581,10 @@ internal class ControlCenterScreen(
         if (t.stateRes == status && t.enabledVisual == on) return
         t.stateRes = status; t.enabledVisual = on
         t.state.text = getString(status)
-        t.state.setTextColor(if (on) 0xFFE9F3FF.toInt() else secondary)
-        t.view.background = background(on, 25)
+        t.state.setTextColor(if (on) activeStatusTint else secondary)
+        t.icon.imageTintList = ColorStateList.valueOf(if (on) activeIconTint else white)
+        // Keep the neutral glass and the existing focus drawable in place.
+        // Toggling one feature must not repaint its entire card.
         t.view.contentDescription = "${t.name.text}, ${t.state.text}"
     }
 
