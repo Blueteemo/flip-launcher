@@ -54,6 +54,10 @@ internal class HomePlaybackObserver(context: Context, private val update: (HomeP
                         var metadata: MediaMetadata?, var state: PlaybackState?)
     private val entries = LinkedHashMap<MediaSession.Token, Entry>()
     private var selected: Entry? = null
+    // A player may briefly clear metadata/state while reopening its service.
+    // Keep the existing pixels only for that same still-active session.
+    private var displayedEntry: Entry? = null
+    private var missingSnapshotTimeout: Runnable? = null
     private var running = false
     private var commandGeneration = 0L
     private var pendingToggle: PendingToggle? = null
@@ -83,6 +87,8 @@ internal class HomePlaybackObserver(context: Context, private val update: (HomeP
         if (!running) return
         running = false
         cancelFallback()
+        cancelMissingSnapshot()
+        displayedEntry = null
         runCatching { manager.removeOnActiveSessionsChangedListener(listener) }
         entries.values.forEach { runCatching { it.controller.unregisterCallback(it.callback) } }
         entries.clear()
@@ -163,7 +169,7 @@ internal class HomePlaybackObserver(context: Context, private val update: (HomeP
             state.actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L)
     }.getOrNull()
 
-    private fun publish() {
+    private fun publish(allowGrace: Boolean = true) {
         if (!running) return
         var bestPriority = 0
         var best: HomePlayback? = null
@@ -185,7 +191,38 @@ internal class HomePlaybackObserver(context: Context, private val update: (HomeP
             if (selected !== pending.entry || entries[pending.token] !== pending.entry ||
                 pending.entry.state?.state != pending.initialState) cancelFallback()
         }
-        update(best)
+        if (best != null) {
+            cancelMissingSnapshot()
+            displayedEntry = selected
+            update(best)
+            return
+        }
+        // No valid command target during the gap: selected remains null.
+        // Never defer removal after session destruction, permission loss,
+        // explicit stop/error or switch to a different session.
+        val previous = displayedEntry
+        if (allowGrace && previous != null &&
+            entries[previous.controller.sessionToken] === previous &&
+            (previous.state == null || previous.state?.state == PlaybackState.STATE_NONE ||
+                priority(previous.state?.state ?: PlaybackState.STATE_NONE) > 0)) {
+            if (missingSnapshotTimeout == null) {
+                val timeout = Runnable {
+                    missingSnapshotTimeout = null
+                    publish(allowGrace = false)
+                }
+                missingSnapshotTimeout = timeout
+                handler.postDelayed(timeout, 500L)
+            }
+            return
+        }
+        cancelMissingSnapshot()
+        displayedEntry = null
+        update(null)
+    }
+
+    private fun cancelMissingSnapshot() {
+        missingSnapshotTimeout?.let(handler::removeCallbacks)
+        missingSnapshotTimeout = null
     }
 
     private fun cancelFallback() {

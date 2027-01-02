@@ -1,41 +1,31 @@
 package com.flipos.launcher.ui
 
 import kotlin.math.PI
-import kotlin.math.acos
-import kotlin.math.cos
+import kotlin.math.sin
 
-/**
- * Small, intentionally decorative playback indicator. No PCM, visualizer
- * permission, media-session polling, or synthesized audio is involved.
+/** Decorative mini-player indicator, not an audio visualizer.
+ *  Match KeyPod's baseline, full excursion and three evenly phased columns.
  */
 internal object PlaybackMeterMotion {
     const val FRAME_INTERVAL_MS = 33L
     const val REST_MS = 0L
-
-    // Independent, gentle curves in the original 44px drawing coordinate
-    // space. Different periods keep the three bars from marching in lockstep.
-    private val periods = longArrayOf(900L, 1100L, 1300L)
-    private val lower = floatArrayOf(7f, 7f, 7f)
-    private val upper = floatArrayOf(12f, 14f, 12f)
-    private val rest = floatArrayOf(7f, 14f, 10f)
-    private val phases = DoubleArray(3) { column ->
-        val mid = (upper[column] + lower[column]) / 2.0
-        val amplitude = (upper[column] - lower[column]) / 2.0
-        // Start each animation at its exact resting height; right bar starts
-        // partway through a rising cycle, the others at opposite extremes.
-        -acos(((rest[column] - mid) / amplitude).coerceIn(-1.0, 1.0))
-    }
-
-    fun periodMillis(column: Int): Long = periods[column]
+    const val PERIOD_MS = 898L // KeyPod: 7 radians/second, approximately 0.9 s.
+    const val BASELINE = 7f
+    const val REST_HEIGHT = 4.2f
+    const val MIN_HEIGHT = 2.8f
+    const val MAX_HEIGHT = 14f
+    private const val RAMP_MS = 132L
 
     fun height(elapsedMs: Long, column: Int): Float {
-        val period = periods[column]
-        val elapsed = elapsedMs.coerceAtLeast(0L) % period
-        if (elapsed == 0L) return rest[column]
-        val mid = (upper[column] + lower[column]) / 2f
-        val amplitude = (upper[column] - lower[column]) / 2f
-        return (mid + amplitude * cos(2.0 * PI * elapsed / period + phases[column]))
-            .toFloat().coerceIn(lower[column], upper[column])
+        if (elapsedMs <= REST_MS) return REST_HEIGHT
+        // Keep phase precise after hours of uptime. All three have the same
+        // frequency; phase offsets produce a coherent moving rhythm.
+        val phase = 2.0 * PI * ((elapsedMs % PERIOD_MS).toDouble() / PERIOD_MS + column / 3.0)
+        val target = MIN_HEIGHT + (MAX_HEIGHT - MIN_HEIGHT) * ((1.0 + sin(phase)) / 2.0)
+        // Briefly grow from the static icon on resume, without a jump.
+        val ramp = (elapsedMs.toFloat() / RAMP_MS).coerceIn(0f, 1f)
+        return (REST_HEIGHT + (target - REST_HEIGHT) * ramp).toFloat()
+            .coerceIn(MIN_HEIGHT, MAX_HEIGHT)
     }
 
     fun shouldAnimate(active: Boolean, compact: Boolean, visible: Boolean, playing: Boolean): Boolean =

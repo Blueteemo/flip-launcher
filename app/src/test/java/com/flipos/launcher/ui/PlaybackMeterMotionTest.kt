@@ -16,33 +16,32 @@ class PlaybackMeterMotionTest {
         assertTrue(PlaybackMeterMotion.FRAME_INTERVAL_MS in 30L..36L)
     }
 
-    @Test fun restAndIndependentCadences() {
+    @Test fun stillIconAndStablePhase() {
         fun heights(time: Long) = (0..2).map { PlaybackMeterMotion.height(time, it) }
-        assertEquals(listOf(7f, 14f, 10f), heights(PlaybackMeterMotion.REST_MS))
-        assertEquals(listOf(900L, 1100L, 1300L), (0..2).map(PlaybackMeterMotion::periodMillis))
+        assertEquals(List(3) { PlaybackMeterMotion.REST_HEIGHT }, heights(0))
+        val period = PlaybackMeterMotion.PERIOD_MS
         for (column in 0..2) {
-            val period = PlaybackMeterMotion.periodMillis(column)
-            assertEquals(PlaybackMeterMotion.height(33L, column),
-                PlaybackMeterMotion.height(period + 33L, column), .0001f)
+            assertEquals(PlaybackMeterMotion.height(200L, column),
+                PlaybackMeterMotion.height(period + 200L, column), .0001f)
+            assertEquals(PlaybackMeterMotion.height(200L, column),
+                PlaybackMeterMotion.height(period * 100000 + 200L, column), .0001f)
         }
-        assertTrue(heights(0L) != heights(900L))
-        assertTrue(heights(0L) != heights(1100L))
-        assertTrue(heights(0L) != heights(1300L))
-        assertTrue((0L..1300L step 33L).map { heights(it) }.toSet().size > 24)
+        assertTrue(heights(250L).toSet().size == 3)
+        assertTrue((0L..period step 33L).map { heights(it) }.toSet().size > 24)
     }
 
-    @Test fun continuousCurvesWithReducedSideBarRange() {
+    @Test fun wideExcursionWithoutDiscontinuousSteps() {
+        val period = PlaybackMeterMotion.PERIOD_MS
         for (column in 0..2) {
-            val period = PlaybackMeterMotion.periodMillis(column)
-            val max = if (column == 1) 14f else 12f
-            for (time in 0L..period) {
+            val heights = (period..period*2).map { PlaybackMeterMotion.height(it, column) }
+            assertTrue(heights.min() < 3f)
+            assertTrue(heights.max() > 13.8f)
+            for (time in 0L..period*2) {
                 val h = PlaybackMeterMotion.height(time, column)
-                assertTrue(h in 7f..max)
-                val next = PlaybackMeterMotion.height(time + PlaybackMeterMotion.FRAME_INTERVAL_MS, column)
-                assertTrue(abs(next-h) < .7f)
+                assertTrue(h in PlaybackMeterMotion.MIN_HEIGHT..PlaybackMeterMotion.MAX_HEIGHT)
+                val next = PlaybackMeterMotion.height(time + 1L, column)
+                assertTrue(abs(next-h) < .15f)
             }
-            assertTrue(abs(PlaybackMeterMotion.height(period-1, column) -
-                PlaybackMeterMotion.height(period+1, column)) < .04f)
         }
     }
 }

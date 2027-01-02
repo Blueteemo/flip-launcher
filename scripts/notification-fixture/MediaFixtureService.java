@@ -13,6 +13,8 @@ import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.IBinder;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.KeyEvent;
@@ -105,7 +107,19 @@ public final class MediaFixtureService extends Service {
         if (intent != null) {
             mediaKeysOnly = intent.getBooleanExtra("media_keys_only", false);
             longTitle = intent.getBooleanExtra("long_title", false);
-            metadata();
+            int gapMs = intent.getIntExtra("metadata_gap_ms", 0);
+            if (gapMs > 0) {
+                session.setMetadata(null);
+                Log.i("FlipMediaFixture", "metadataGapBegin=" + gapMs);
+                new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                    if (session != null) {
+                        metadata();
+                        Log.i("FlipMediaFixture", "metadataGapEnd=" + gapMs);
+                    }
+                }, gapMs);
+            } else {
+                metadata();
+            }
         }
         NotificationManager manager = getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel("fixture-media", "Fixture media", NotificationManager.IMPORTANCE_LOW));
@@ -120,6 +134,7 @@ public final class MediaFixtureService extends Service {
     @Override public void onDestroy() {
         session.setActive(false);
         session.release();
+        session = null;
         stopForeground(true);
         super.onDestroy();
     }

@@ -461,7 +461,10 @@ internal class HomePlaybackCard @JvmOverloads constructor(
                 Kind.METER -> for (i in 0..2) {
                     val h = PlaybackMeterMotion.height(meterElapsedMs, i)
                     val x = -7f + i * 5f
-                    canvas.drawRoundRect(x, -h / 2, x + 3f, h / 2, 1.5f, 1.5f, paint)
+                    // Keep the baseline fixed. Small corner radius rather than
+                    // moving capsule-shaped bars.
+                    val bottom = PlaybackMeterMotion.BASELINE
+                    canvas.drawRoundRect(x, bottom - h, x + 3f, bottom, .5f, .5f, paint)
                 }
                 Kind.NOTE -> {
                     paint.color = 0xBFFFFFFF.toInt()

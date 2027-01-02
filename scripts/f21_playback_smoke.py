@@ -249,7 +249,23 @@ assert node(dump("11-return-home"),"home_media_title").get("text")=="Smoke Track
 shell("am","force-stop",FIXTURE_PKG);wait(2)
 assert find(dump("12-session-ended"),"home_media_title") is None
 shell("am","start-foreground-service","-n",FIXTURE);wait(2)
-node(dump("13-restarted"),"home_media_title")
+restarted=dump("13-restarted")
+title_area=bounds(node(restarted,"home_media_title"))
+baseline=title_mask(region_pixels(title_area))
+assert baseline
+# Brief metadata gap: sample the same glyph area while the session remains active.
+shell("am","start-foreground-service","-n",FIXTURE,"--ei","metadata_gap_ms","350")
+short_gap_frames=[title_mask(region_pixels(title_area)) for _ in range(4)]
+assert all(len(baseline & frame) / len(baseline | frame) >= .90
+           for frame in short_gap_frames), "Title disappeared during a short metadata gap"
+wait(.7)
+node(dump("13a-restored-after-gap"),"home_media_title")
+# A sustained gap must still clear the card; a new valid snapshot restores it.
+shell("am","start-foreground-service","-n",FIXTURE,"--ei","metadata_gap_ms","10000")
+wait(1.0)
+assert find(dump("13b-sustained-gap"),"home_media_title") is None
+wait(10)
+node(dump("13c-restored-after-sustained-gap"),"home_media_title")
 # A normal fixture accepted every preceding explicit transport action;
 # none should have been automatically retried through a media key.
 ordinary=shell("logcat","-d","-s","FlipMediaFixture:I")
@@ -287,4 +303,4 @@ shell("am","force-stop",FIXTURE_PKG)
 # A stock Nexus launcher startup crash when wm size changes is unrelated.
 crashes=re.findall(r"FATAL EXCEPTION[^\n]*\n[^\n]*Process: ([^,\n]+)",(OUT/"logcat.txt").read_text())
 assert not any(p==PKG or p.startswith(PKG+":") or p==FIXTURE_PKG or p.startswith(FIXTURE_PKG+":") for p in crashes),crashes
-(OUT/"result.txt").write_text("PASS: no session and no notification access hide the card; Compact by default, pause holds metadata; Home D-pad/up/OK/down, media previous/next, progress, settings four modes, drawer hide and return, ended session, rounded focus corner, compact animated/still meter, long title and guarded explicit media-key fallback. Synthetic session only; no audio played.\n")
+(OUT/"result.txt").write_text("PASS: no session and no notification access hide the card; Compact by default, pause holds metadata; Home D-pad/up/OK/down, media previous/next, progress, settings four modes, drawer hide and return, ended session, rounded focus corner, compact animated/still meter, long title, short/sustained metadata gaps, and guarded explicit media-key fallback. Synthetic session only; no audio played.\n")
