@@ -65,7 +65,11 @@ def footer_motion(home, tag):
     def burst(stage,command):
         proc=subprocess.Popen([ADB,"shell","input",*command],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         until=time.monotonic()+.7
-        while time.monotonic()<until: capture(stage)
+        first=len(frames)
+        # Screencap itself can take >0.4s on shared runners. Preserve three
+        # observations per transition instead of aborting on host latency.
+        # These are sampled states, not a claim of continuous animation FPS.
+        while time.monotonic()<until or len(frames)-first<3: capture(stage)
         output,err=proc.communicate(timeout=5)
         assert proc.returncode==0,(output,err)
     capture("baseline")
@@ -151,9 +155,9 @@ try:
     # remain hidden until the actual Control Center is dismissed.
     tap(node(home,label="Quick"));wait_panel()
     control=dump("footer-external-start")
-    settings=[n for n in control.iter("node") if n.get("text")=="Settings"]
-    assert settings
-    tap(settings[-1]);wait_panel()
+    # Resolve the clickable system Settings tile, not the unrelated
+    # "Settings" status text inside the Mobile data tile.
+    tap(node(control,label="Settings, Open"));wait_panel()
     # Cold Android Settings startup can outlast the usual window transition
     # on a busy CI runner. Check the same single tap, not an alternate path.
     for _ in range(12):
