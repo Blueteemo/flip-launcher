@@ -39,6 +39,16 @@ internal object PlaybackProgress {
         if (playing) 3 else if (changing) 2 else if (paused) 1 else 0
 }
 
+/** At boot, media services may recreate and release paused sessions while
+ * restoring their queues. Real playback is always allowed immediately. */
+internal object PlaybackBootPolicy {
+    const val QUIET_MS = 30_000L
+
+    fun deferMs(uptimeMs: Long, playing: Boolean, presentedBefore: Boolean): Long =
+        if (playing || presentedBefore) 0L
+        else (QUIET_MS - uptimeMs.coerceAtLeast(0L)).coerceAtLeast(0L)
+}
+
 internal enum class PlaybackCommand { TOGGLE, PREVIOUS, NEXT }
 
 /**
@@ -58,6 +68,10 @@ internal class HomePlaybackObserver(context: Context, private val update: (HomeP
     // Keep the existing pixels only for that same still-active session.
     private var displayedEntry: Entry? = null
     private var missingSnapshotTimeout: Runnable? = null
+    private var bootQuietTimeout: Runnable? = null
+    // Keep this across Home visibility changes, so a deliberately started
+    // player can still be controlled after it returns to pause during boot.
+    private var presentedBefore = false
     private var running = false
     private var commandGeneration = 0L
     private var pendingToggle: PendingToggle? = null
@@ -88,6 +102,7 @@ internal class HomePlaybackObserver(context: Context, private val update: (HomeP
         running = false
         cancelFallback()
         cancelMissingSnapshot()
+        cancelBootQuiet()
         displayedEntry = null
         runCatching { manager.removeOnActiveSessionsChangedListener(listener) }
         entries.values.forEach { runCatching { it.controller.unregisterCallback(it.callback) } }
@@ -193,10 +208,33 @@ internal class HomePlaybackObserver(context: Context, private val update: (HomeP
         }
         if (best != null) {
             cancelMissingSnapshot()
+            val defer = PlaybackBootPolicy.deferMs(
+                SystemClock.elapsedRealtime(),
+                selected?.state?.state == PlaybackState.STATE_PLAYING,
+                presentedBefore,
+            )
+            if (defer > 0L) {
+                // Do not flash a restored-but-paused queue during startup.
+                // Its session might be released before the boot window ends.
+                // Only one deadline, not a repeating poll.
+                selected = null
+                if (bootQuietTimeout == null) {
+                    val timeout = Runnable {
+                        bootQuietTimeout = null
+                        publish()
+                    }
+                    bootQuietTimeout = timeout
+                    handler.postDelayed(timeout, defer)
+                }
+                return
+            }
+            cancelBootQuiet()
+            presentedBefore = true
             displayedEntry = selected
             update(best)
             return
         }
+        cancelBootQuiet()
         // No valid command target during the gap: selected remains null.
         // Never defer removal after session destruction, permission loss,
         // explicit stop/error or switch to a different session.
@@ -218,6 +256,11 @@ internal class HomePlaybackObserver(context: Context, private val update: (HomeP
         cancelMissingSnapshot()
         displayedEntry = null
         update(null)
+    }
+
+    private fun cancelBootQuiet() {
+        bootQuietTimeout?.let(handler::removeCallbacks)
+        bootQuietTimeout = null
     }
 
     private fun cancelMissingSnapshot() {
